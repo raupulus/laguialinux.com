@@ -56,20 +56,31 @@ export default defineEventHandler(async (event) => {
   const apiBaseUrl = (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
 
   try {
-    const apiRes = await $fetch<{ success: boolean, data: any[] }>(
+    let apiRes = await $fetch<{ success: boolean, data: any[] }>(
       `${apiBaseUrl}/platforms/${platformSlug}/contents?per_page=20`,
       { timeout: 2500 }
     ).catch(() => null)
 
+    if (isNews && (!apiRes?.success || !Array.isArray(apiRes.data) || apiRes.data.length === 0)) {
+      apiRes = await $fetch<{ success: boolean, data: any[] }>(
+        `${apiBaseUrl}/platforms/laguialinux/contents?type=news&per_page=20`,
+        { timeout: 2500 }
+      ).catch(() => null)
+    }
+
     if (apiRes?.success && Array.isArray(apiRes.data)) {
-      items = apiRes.data.map(item => ({
-        title: item.title,
-        slug: item.slug,
-        excerpt: item.excerpt || item.seo_description || '',
-        publishedAt: item.published_at || new Date().toISOString(),
-        category: item.taxonomies?.categories?.[0]?.name || (isNews ? 'Noticias' : 'Guías'),
-        url: `https://${domain}/${isNews ? 'noticia' : 'guia'}/${item.slug}`,
-      }))
+      items = apiRes.data.map(item => {
+        const typeSlug = item.type?.slug || ''
+        const prefix = (isNews || typeSlug === 'news') ? 'noticia' : (typeSlug === 'blog' ? 'blog' : 'guia')
+        return {
+          title: item.title,
+          slug: item.slug,
+          excerpt: item.excerpt || item.seo_description || '',
+          publishedAt: item.published_at || new Date().toISOString(),
+          category: item.taxonomies?.categories?.[0]?.name || (isNews ? 'Noticias' : 'Guías'),
+          url: `https://${domain}/${prefix}/${item.slug}`,
+        }
+      })
     }
   } catch {
     // API not reachable, proceed to local sample fallback

@@ -15,6 +15,15 @@ ErrorDocument 404 /404.html
   # Forzar HTTPS si se accede por HTTP directo
   RewriteCond %{HTTPS} !=on
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # Fallback SPA de Nuxt para rutas dinámicas (noticias, guías, blog, taxonomías)
+  # publicadas en la API V2 tras el último despliegue estático (sin backend Node.js)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_URI} !^/_nuxt/
+  RewriteCond %{REQUEST_URI} !^/assets/
+  RewriteCond %{REQUEST_URI} !\.(?:css|js|mjs|map|ico|svg|png|jpe?g|gif|webp|avif|woff2?|ttf|eot|xml|txt|json|pdf)$ [NC]
+  RewriteRule ^ /200.html [L]
 </IfModule>
 
 # Seguridad y cabeceras HTTP

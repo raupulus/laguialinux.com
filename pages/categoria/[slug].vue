@@ -23,7 +23,7 @@ const categorySlug = computed(() => {
 })
 
 // Recuperación reactiva del árbol de categorías
-const { data: categoriesResponse } = await useAsyncData(
+const { data: categoriesResponse, refresh: refreshCategories } = await useAsyncData(
   `category-tree-${platform.value.slug}`,
   async () => {
     try {
@@ -290,7 +290,7 @@ const paginationMeta = computed(() => {
 // =============================================================================
 // 4. Nube de Etiquetas Ponderada (Weighted Tag Cloud)
 // =============================================================================
-const { data: tagsResponse } = await useAsyncData(
+const { data: tagsResponse, refresh: refreshTags } = await useAsyncData(
   `tags-${platform.value.slug}`,
   async () => {
     try {
@@ -325,6 +325,12 @@ const getWeightedTagClasses = (count: number) => {
   }
   return 'text-xs font-normal text-slate-400 bg-slate-900/80 border border-slate-800'
 }
+
+onMounted(() => {
+  refreshCategories()
+  refresh()
+  refreshTags()
+})
 
 // =============================================================================
 // 5. Metadatos SEO Dinámicos y Marcado Estructurado JSON-LD con useSeoEngine

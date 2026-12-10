@@ -6,11 +6,13 @@ import type {
   CollectionQueryParams,
   ContactMessagePayload,
   ContentDetailResource,
+  ContentHighlightsData,
   ContentPageResource,
   ContentResource,
   ETagCacheEntry,
   GetContentBySlugOptions,
   GetContentPageOptions,
+  HighlightsQueryParams,
   NewsletterSubscriptionPayload,
   NormalizedApiError,
   PlatformResource,
@@ -355,82 +357,212 @@ export const useApiClient = () => {
   // Métodos de Endpoints de Negocio
   // =========================================================================
 
+  const resolvePlatformSlug = (options?: ApiClientRequestOptions): string => {
+    return options?.platformSlug || platformSlug.value
+  }
+
+  const canFallbackNewsToMain = (options?: ApiClientRequestOptions): boolean => {
+    return !options?.platformSlug && platformSlug.value === 'news'
+  }
+
   /**
    * Obtiene la ficha de la plataforma activa
    */
-  const getPlatformInfo = (options?: ApiClientRequestOptions): Promise<ApiResponse<PlatformResource>> => {
-    return request<PlatformResource>(`/platforms/${platformSlug.value}`, options)
+  const getPlatformInfo = async (options?: ApiClientRequestOptions): Promise<ApiResponse<PlatformResource>> => {
+    const target = resolvePlatformSlug(options)
+    try {
+      return await request<PlatformResource>(`/platforms/${target}`, options)
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<PlatformResource>('/platforms/laguialinux', options)
+      }
+      throw err
+    }
   }
 
   /**
    * Obtiene el árbol completo de categorías y subcategorías
    */
-  const getCategories = (options?: ApiClientRequestOptions): Promise<ApiResponse<CategoryResource[]>> => {
-    return request<CategoryResource[]>(`/platforms/${platformSlug.value}/categories`, options)
+  const getCategories = async (options?: ApiClientRequestOptions): Promise<ApiResponse<CategoryResource[]>> => {
+    const target = resolvePlatformSlug(options)
+    try {
+      const res = await request<CategoryResource[]>(`/platforms/${target}/categories`, options)
+      if (canFallbackNewsToMain(options) && (!Array.isArray(res?.data) || res.data.length === 0)) {
+        return await request<CategoryResource[]>('/platforms/laguialinux/categories', options)
+      }
+      return res
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<CategoryResource[]>('/platforms/laguialinux/categories', options)
+      }
+      throw err
+    }
   }
 
   /**
    * Obtiene las etiquetas de la plataforma
    */
-  const getTags = (options?: ApiClientRequestOptions): Promise<ApiResponse<TagResource[]>> => {
-    return request<TagResource[]>(`/platforms/${platformSlug.value}/tags`, options)
+  const getTags = async (options?: ApiClientRequestOptions): Promise<ApiResponse<TagResource[]>> => {
+    const target = resolvePlatformSlug(options)
+    try {
+      const res = await request<TagResource[]>(`/platforms/${target}/tags`, options)
+      if (canFallbackNewsToMain(options) && (!Array.isArray(res?.data) || res.data.length === 0)) {
+        return await request<TagResource[]>('/platforms/laguialinux/tags', options)
+      }
+      return res
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<TagResource[]>('/platforms/laguialinux/tags', options)
+      }
+      throw err
+    }
   }
 
   /**
    * Lista contenidos con filtros y paginación
    */
-  const getContents = (
+  const getContents = async (
     params?: CollectionQueryParams,
     options?: ApiClientRequestOptions
   ): Promise<ApiPaginatedResponse<ContentResource>> => {
-    return request<ContentResource[]>(`/platforms/${platformSlug.value}/contents`, {
-      ...options,
-      query: { ...(options?.query || {}), ...(params || {}) },
-    }) as Promise<ApiPaginatedResponse<ContentResource>>
+    const target = resolvePlatformSlug(options)
+    const query = { ...(options?.query || {}), ...(params || {}) }
+    try {
+      const res = await request<ContentResource[]>(`/platforms/${target}/contents`, {
+        ...options,
+        query,
+      }) as ApiPaginatedResponse<ContentResource>
+
+      if (canFallbackNewsToMain(options) && (!Array.isArray(res?.data) || res.data.length === 0)) {
+        return await request<ContentResource[]>('/platforms/laguialinux/contents', {
+          ...options,
+          query: {
+            ...query,
+            type: query.type || 'news',
+          },
+        }) as ApiPaginatedResponse<ContentResource>
+      }
+      return res
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<ContentResource[]>('/platforms/laguialinux/contents', {
+          ...options,
+          query: {
+            ...query,
+            type: query.type || 'news',
+          },
+        }) as Promise<ApiPaginatedResponse<ContentResource>>
+      }
+      throw err
+    }
+  }
+
+  /**
+   * Obtiene destacados, últimos contenidos y tendencia (72h) agrupados por tipo
+   */
+  const getHighlights = async (
+    params?: HighlightsQueryParams,
+    options?: ApiClientRequestOptions
+  ): Promise<ApiResponse<ContentHighlightsData>> => {
+    const target = resolvePlatformSlug(options)
+    const query = { ...(options?.query || {}), ...(params || {}) }
+    const hasNewsHighlights = (data?: ContentHighlightsData | null): boolean => {
+      if (!data) return false
+      const buckets = [data.featured, data.latest, data.trend]
+      return buckets.some((b) => {
+        if (Array.isArray(b)) return b.length > 0
+        if (b && typeof b === 'object') {
+          return Object.values(b).some((arr) => Array.isArray(arr) && arr.length > 0)
+        }
+        return false
+      })
+    }
+
+    try {
+      const res = await request<ContentHighlightsData>(`/platforms/${target}/contents/highlights`, {
+        ...options,
+        query,
+      })
+      if (canFallbackNewsToMain(options) && !hasNewsHighlights(res?.data)) {
+        return await request<ContentHighlightsData>('/platforms/laguialinux/contents/highlights', {
+          ...options,
+          query,
+        })
+      }
+      return res
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<ContentHighlightsData>('/platforms/laguialinux/contents/highlights', {
+          ...options,
+          query,
+        })
+      }
+      throw err
+    }
   }
 
   /**
    * Obtiene el detalle de un contenido por su slug
    */
-  const getContentBySlug = (
+  const getContentBySlug = async (
     slug: string,
     opts?: GetContentBySlugOptions,
     options?: ApiClientRequestOptions
   ): Promise<ApiResponse<ContentDetailResource>> => {
+    const target = resolvePlatformSlug(options)
     const queryParams = {
       include: opts?.include ?? 'seo,taxonomies',
       ...(opts?.format ? { format: opts.format } : {}),
       ...(options?.query || {}),
     }
-    return request<ContentDetailResource>(`/platforms/${platformSlug.value}/contents/${slug}`, {
-      ...options,
-      query: queryParams,
-    })
+    try {
+      return await request<ContentDetailResource>(`/platforms/${target}/contents/${slug}`, {
+        ...options,
+        query: queryParams,
+      })
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<ContentDetailResource>(`/platforms/laguialinux/contents/${slug}`, {
+          ...options,
+          query: queryParams,
+        })
+      }
+      throw err
+    }
   }
 
   /**
    * Obtiene una página específica de un contenido (por orden numérico o por slug)
    */
-  const getContentPage = (
+  const getContentPage = async (
     slug: string,
     pageOrderOrSlug: number | string,
     opts?: GetContentPageOptions,
     options?: ApiClientRequestOptions
   ): Promise<ApiResponse<ContentPageResource>> => {
+    const target = resolvePlatformSlug(options)
     const isNumeric = typeof pageOrderOrSlug === 'number' || /^\d+$/.test(String(pageOrderOrSlug).trim())
-    const path = isNumeric
-      ? `/platforms/${platformSlug.value}/contents/${slug}/pages/${pageOrderOrSlug}`
-      : `/platforms/${platformSlug.value}/contents/${slug}/pages/slug/${pageOrderOrSlug}`
+    const suffix = isNumeric ? `/pages/${pageOrderOrSlug}` : `/pages/slug/${pageOrderOrSlug}`
 
     const queryParams = {
       ...(opts?.format ? { format: opts.format } : {}),
       ...(options?.query || {}),
     }
 
-    return request<ContentPageResource>(path, {
-      ...options,
-      query: queryParams,
-    })
+    try {
+      return await request<ContentPageResource>(`/platforms/${target}/contents/${slug}${suffix}`, {
+        ...options,
+        query: queryParams,
+      })
+    } catch (err) {
+      if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
+        return request<ContentPageResource>(`/platforms/laguialinux/contents/${slug}${suffix}`, {
+          ...options,
+          query: queryParams,
+        })
+      }
+      throw err
+    }
   }
 
   /**
@@ -534,6 +666,7 @@ export const useApiClient = () => {
     getCategories,
     getTags,
     getContents,
+    getHighlights,
     getContentBySlug,
     getContentPage,
     postContact,

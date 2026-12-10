@@ -67,7 +67,19 @@ export interface ApiClientRequestOptions {
   cacheTtlMs?: number // TTL en ms (default: 60_000 ms = 60s)
   skipCache?: boolean // Forzar consulta limpia ignorando ETag y caché
   revalidate?: boolean // Forzar envío de petición condicional
+  platformSlug?: string // Sobrescribir slug de plataforma para consultas cross-portal
   signal?: AbortSignal
+}
+
+export interface HighlightsQueryParams {
+  type?: 'featured' | 'latest' | 'trend' | 'all'
+  limit?: number
+}
+
+export interface ContentHighlightsData {
+  featured: Record<string, any[]> | any[]
+  latest: Record<string, any[]> | any[]
+  trend: Record<string, any[]> | any[]
 }
 
 export interface ContactMessagePayload {

@@ -24,7 +24,7 @@ const postSlug = computed(() => {
 })
 
 // 2. Consulta API V2 con Fallback
-const { data: postData, error } = await useAsyncData(
+const { data: postData, error, refresh: refreshPost } = await useAsyncData(
   `blog-post-${platform.value.slug}-${postSlug.value}`,
   async () => {
     try {
@@ -115,6 +115,10 @@ const copyShareLink = () => {
 // Artículos recomendados
 const relatedPosts = computed(() => {
   return SAMPLE_BLOG_POSTS.filter(p => p.slug !== postSlug.value).slice(0, 3)
+})
+
+onMounted(() => {
+  refreshPost()
 })
 
 // SEO y Marcado Estructurado con useSeoEngine

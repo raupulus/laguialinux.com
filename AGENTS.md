@@ -128,19 +128,27 @@ Para cualquier consulta sobre análisis funcional, prototipos interactivos origi
 
 ---
 
-## 6. Integración con la API Backend (Laravel API V2)
+## 6. Integración con la API Backend (Laravel API V2) y Modelo de Ejecución
 
-- **URL Base en Desarrollo**: `http://localhost:8000/api/v2`
-- **Envelope de Respuesta**: Todas las respuestas siguen el esquema `{ success, message, data, errors, meta }`.
-- **Consumo Tipado**: Utilizar siempre el composable `useApiClient()`, que maneja el envelope y las interfaces de `types/`.
-- **Manejo de Caché**: La API emite cabeceras `ETag` y `Cache-Control: max-age=60, public`. `useFetch` respeta el cacheo HTTP automáticamente.
+### Modelo de Ejecución en Producción (Sin Backend Node.js / Nuxt)
+- **Sin servidor Node.js ni backend Nuxt activo en producción**: el frontend se compila como sitio estático (`pnpm generate`) y se sirve directamente mediante Apache2.
+- **Carga de contenido 100% dinámica desde la API V2**: todo el contenido editorial (portadas `HomeGuides.vue` y `HomeNews.vue`, guías, noticias, blog, categorías, etiquetas, búsqueda y lectores de detalle) se consulta y revalida **en vivo en el cliente directamente contra la API REST V2** (`onMounted(() => refresh())`). No debe existir contenido editorial hardcodeado en las vistas.
+- **Rutas dinámicas nuevas sin redespliegue**: `public/.htaccess` redirige las rutas inexistentes en disco hacia `/200.html` (fallback SPA de Nuxt), de modo que cualquier noticia, guía o artículo publicado en la API tras el último despliegue sea accesible inmediatamente sin recompilar.
+- **Regeneración nocturna del sitemap**: un proceso/script programado cada noche regenera el `sitemap.xml` con los contenidos actualizados de la API.
+
+### Reglas de Consumo de la API V2
+- **URL Base en Desarrollo Local**: `http://localhost:8000/api/v2` (proyecto API disponible en local para pruebas directas).
+- **URL Base en Producción**: configurada vía variable `NUXT_PUBLIC_API_BASE_URL` (p. ej. `https://api.raupulus.dev/api/v2`).
+- **Envelope de Respuesta**: todas las respuestas siguen el esquema `{ success, message, data, errors, meta }`.
+- **Consumo Tipado**: utilizar siempre el composable `useApiClient()`, que gestiona el envelope, el motor `ETag` / `If-None-Match` (`304 Not Modified`), caché SWR cliente de 60s y normalización de errores (`ApiError`).
+- **Compatibilidad multi-tenant en noticias**: si `NUXT_PUBLIC_PLATFORM_SLUG=news` recibe `404` o una colección vacía desde `/platforms/news/...`, `useApiClient()` consulta automáticamente `/platforms/laguialinux/...` filtrando por `type=news`.
 
 ---
 
 ## 7. Directrices para Agentes
 
 1. **No romper la compilación**: Tras cualquier cambio significativo, ejecuta siempre `pnpm run build` o `pnpm run postinstall` para verificar que no hay errores de TypeScript ni de paquetes.
-2. **Respetar la arquitectura multitenant**: No introducir valores hardcodeados para títulos, colores o slugs de plataforma. Usa siempre `usePlatform()` para que la misma vista funcione tanto en `laguialinux.com` como en `news.laguialinux.com`.
+2. **Respetar la arquitectura multitenant y dinámica**: No introducir valores hardcodeados para títulos, colores, slugs de plataforma ni contenidos editoriales. Usa siempre `usePlatform()` y `useApiClient()` con revalidación en cliente para que cualquier contenido nuevo publicado en la API V2 se muestre de inmediato en ambos portales (`laguialinux.com` y `news.laguialinux.com`) sin depender de Node.js en el servidor.
 3. **Calidad de Código**: Escribe componentes limpios con Composition API (`<script setup lang="ts">`), nombres semánticos y CSS utilitario de Tailwind v4.
 4. **Privacidad Primero**: Antes de cualquier commit o respuesta, verifica que no se filtre ningún correo privado ni credencial.
 5. **Indexación y Salida a Producción**: La web está configurada intencionadamente con bloqueo total de indexación (`noindex, nofollow`, `robots.txt` disallow y `X-Robots-Tag`) para la fase de subida y pruebas en servidor. **Antes del lanzamiento público definitivo, se debe seguir estrictamente el checklist de reactivación SEO documentado en [`docs/deploys/README.md`](docs/deploys/README.md#4-checklist-crítico-pre-publicación-definitiva-reactivar-indexación-seo)**.

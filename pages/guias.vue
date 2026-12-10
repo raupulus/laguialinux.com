@@ -96,7 +96,7 @@ const resetAllFilters = () => {
 // =============================================================================
 // Carga de Categorías (para el selector/filtros)
 // =============================================================================
-const { data: categoriesResponse } = await useAsyncData(
+const { data: categoriesResponse, refresh: refreshCategories } = await useAsyncData(
   `catalog-categories-${platform.value.slug}`,
   async () => {
     try {
@@ -295,6 +295,11 @@ const visiblePageNumbers = computed(() => {
   }
 
   return range
+})
+
+onMounted(() => {
+  refreshCategories()
+  refresh()
 })
 
 // Metadatos SEO dinámicos

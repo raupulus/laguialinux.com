@@ -9,7 +9,7 @@ const route = useRoute()
 const { getCategories } = useApiClient()
 
 // 1. OBTENCIÓN REACTIVA DE CATEGORÍAS VÍA API V2 CON FALLBACK TRANSPARENTE
-const { data: apiResponse, status: apiStatus, error: apiError } = await useAsyncData(
+const { data: apiResponse, status: apiStatus, error: apiError, refresh: refreshCategories } = await useAsyncData(
   `categories-menu-${platform.value.slug}`,
   async () => {
     try {
@@ -341,6 +341,7 @@ onMounted(() => {
   checkViewport()
   window.addEventListener('resize', checkViewport)
   window.addEventListener('keydown', handleKeyDown)
+  refreshCategories()
 })
 
 onBeforeUnmount(() => {

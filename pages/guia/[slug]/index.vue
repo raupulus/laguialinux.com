@@ -25,7 +25,7 @@ const guideSlug = computed(() => {
 })
 
 // 2. Consulta a API V2 con Fallback a Datos Locales (String Key para Nuxt 4)
-const { data: guideData, status, error } = await useAsyncData(
+const { data: guideData, status, error, refresh: refreshGuide } = await useAsyncData(
   `guide-detail-${platform.value.slug}-${guideSlug.value}`,
   async () => {
     try {
@@ -161,6 +161,10 @@ const relatedGuides = computed<ContentResource[]>(() => {
     return guide.value.related.slice(0, 3)
   }
   return SAMPLE_GUIDES.filter(g => g.slug !== guideSlug.value).slice(0, 3)
+})
+
+onMounted(() => {
+  refreshGuide()
 })
 
 // 7. SEO y Marcado Estructurado TechArticle con useSeoEngine

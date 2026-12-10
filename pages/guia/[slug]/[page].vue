@@ -42,7 +42,7 @@ const stepParam = computed(() => {
 })
 
 // 2. Consulta de la Guía y del Paso Activo
-const { data: readerData, error } = await useAsyncData(
+const { data: readerData, error, refresh: refreshReader } = await useAsyncData(
   `guide-reader-${platform.value.slug}-${guideSlug.value}-${stepParam.value}`,
   async () => {
     let guideRes: ContentDetailResource | null = null
@@ -389,6 +389,10 @@ const closeSafetyModal = () => {
 // 6. Guías Relacionadas para Banner Final
 const relatedGuides = computed(() => {
   return SAMPLE_GUIDES.filter(g => g.slug !== guideSlug.value).slice(0, 3)
+})
+
+onMounted(() => {
+  refreshReader()
 })
 
 // 7. SEO con useSeoEngine

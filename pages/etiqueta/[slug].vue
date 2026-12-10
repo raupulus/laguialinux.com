@@ -20,7 +20,7 @@ const tagSlug = computed(() => {
 })
 
 // Recuperar tags de la plataforma
-const { data: tagsResponse } = await useAsyncData(
+const { data: tagsResponse, refresh: refreshTags } = await useAsyncData(
   `tags-${platform.value.slug}`,
   async () => {
     try {
@@ -178,6 +178,11 @@ const paginationMeta = computed(() => {
     from: totalFiltered === 0 ? 0 : (currentPage.value - 1) * perPage + 1,
     to: Math.min(totalFiltered, currentPage.value * perPage),
   }
+})
+
+onMounted(() => {
+  refreshTags()
+  refresh()
 })
 
 // Metadatos SEO Dinámicos

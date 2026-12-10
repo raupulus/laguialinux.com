@@ -25,12 +25,12 @@ const newsSlug = computed(() => {
 })
 
 // 2. Consulta a API V2 con Fallback a SAMPLE_NEWS y 404 Estricto
-const { data: newsData, error: newsError } = await useAsyncData(
+const { data: newsData, error: newsError, refresh: refreshNews } = await useAsyncData(
   `news-detail-${platform.value.slug}-${newsSlug.value}`,
   async () => {
     try {
       const res = await api.getContentBySlug(newsSlug.value, {
-        include: 'pages,taxonomies,seo,galleries',
+        include: 'pages,taxonomies,seo,galleries,related',
         format: 'editorjs',
       })
       if (res?.data) return res.data
@@ -139,9 +139,27 @@ watch(newsError, (err) => {
 
 const news = computed(() => newsData.value)
 
+const primaryCategory = computed(() => {
+  const n = news.value as any
+  if (!n) return null
+  if (n.category?.slug) return n.category
+  const cats = n.taxonomies?.categories
+  if (Array.isArray(cats) && cats.length > 0) {
+    return cats.find((c: any) => c.is_main) || cats[0]
+  }
+  return null
+})
+
 // 3. Flujo Continuo: Todas las secciones en secuencia vertical continua
 const sections = computed(() => {
-  return news.value?.pages || []
+  const n = news.value as any
+  if (!n) return []
+  if (Array.isArray(n.pages) && n.pages.length > 0) {
+    const hasBodies = n.pages.some((p: any) => p.body)
+    if (hasBodies) return n.pages
+  }
+  if (n.first_page) return [n.first_page]
+  return n.pages || []
 })
 
 // 4. Barra de Progreso de Scroll Horizontal en la parte superior
@@ -163,6 +181,7 @@ onMounted(() => {
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', calculateScroll, { passive: true })
     calculateScroll()
+    refreshNews()
   }
 })
 
@@ -196,8 +215,21 @@ const sourcesList = computed<Array<{ title: string; url: string }>>(() => {
   return (news.value?.metadata as any)?.sources || []
 })
 
-// 7. Noticias Relacionadas
+// 7. Noticias Relacionadas (desde API V2 con fallback a SAMPLE_NEWS)
 const relatedNews = computed(() => {
+  const apiRelated = (news.value as any)?.related
+  if (Array.isArray(apiRelated) && apiRelated.length > 0) {
+    return apiRelated
+      .filter((n: any) => n.slug !== newsSlug.value)
+      .slice(0, 3)
+      .map((n: any) => ({
+        id: n.id,
+        slug: n.slug,
+        title: n.title,
+        excerpt: n.excerpt || '',
+        categoryName: n.type?.name || 'Actualidad',
+      }))
+  }
   return SAMPLE_NEWS.filter(n => n.slug !== newsSlug.value).slice(0, 3)
 })
 
@@ -227,7 +259,7 @@ useSeoEngine(() => ({
   schemaType: 'NewsArticle',
   breadcrumbs: [
     { name: 'Inicio', url: `https://${platform.value.domain}/` },
-    ...(news.value?.category ? [{ name: news.value.category.name, url: `https://${platform.value.domain}/categoria/${news.value.category.slug}` }] : []),
+    ...(primaryCategory.value ? [{ name: primaryCategory.value.name, url: `https://${platform.value.domain}/categoria/${primaryCategory.value.slug}` }] : []),
     { name: news.value?.title || 'Noticia', url: `https://${platform.value.domain}/noticia/${newsSlug.value}` },
   ],
 }))
@@ -247,13 +279,13 @@ useSeoEngine(() => ({
       <NuxtLink to="/" class="text-slate-400 hover:text-orange-400 transition-colors">Inicio</NuxtLink>
       <span class="text-slate-500">/</span>
       <NuxtLink
-        v-if="news.category"
-        :to="isNews ? `/categoria/${news.category.slug}` : `https://news.laguialinux.com/categoria/${news.category.slug}`"
+        v-if="primaryCategory"
+        :to="isNews ? `/categoria/${primaryCategory.slug}` : `https://news.laguialinux.com/categoria/${primaryCategory.slug}`"
         class="text-slate-400 hover:text-orange-400 transition-colors"
       >
-        {{ news.category.name }}
+        {{ primaryCategory.name }}
       </NuxtLink>
-      <span v-if="news.category" class="text-slate-500">/</span>
+      <span v-if="primaryCategory" class="text-slate-500">/</span>
       <span class="text-slate-200 font-semibold truncate">{{ news.title }}</span>
     </nav>
 
@@ -277,11 +309,11 @@ useSeoEngine(() => ({
         <div class="flex flex-wrap items-center gap-3 text-xs">
           <span
             class="px-2.5 py-1 rounded font-bold uppercase tracking-wider border"
-            :class="news.category?.slug === 'kernel'
+            :class="primaryCategory?.slug === 'kernel' || primaryCategory?.slug === 'kernel-linux'
               ? 'bg-orange-500/10 text-orange-400 border-orange-500/20'
               : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'"
           >
-            {{ news.category?.name || 'Actualidad' }}
+            {{ primaryCategory?.name || 'Actualidad' }}
           </span>
 
           <span class="text-slate-500">•</span>

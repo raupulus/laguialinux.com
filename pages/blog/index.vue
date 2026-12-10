@@ -18,7 +18,7 @@ const selectedTechnology = ref('')
 const searchQuery = ref('')
 
 // 2. Consulta API V2 con Fallback a SAMPLE_BLOG_POSTS
-const { data: blogPostsData, status } = await useAsyncData(
+const { data: blogPostsData, status, refresh: refreshBlogPosts } = await useAsyncData(
   `blog-posts-catalog-${platform.value.slug}`,
   async () => {
     try {
@@ -82,6 +82,10 @@ const getPostDate = (isoStr?: string) => {
     return isoStr
   }
 }
+
+onMounted(() => {
+  refreshBlogPosts()
+})
 
 useSeoMeta({
   title: 'El Blog de La Guía Linux · Reflexiones, Hardware y Vivencias Open Source',

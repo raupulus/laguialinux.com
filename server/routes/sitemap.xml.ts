@@ -117,6 +117,26 @@ export default defineEventHandler(async (event) => {
     if (categoriesRes?.success && Array.isArray(categoriesRes.data)) {
       apiCategories = categoriesRes.data
     }
+
+    // Fallback de portal news hacia plataforma laguialinux (type=news) si news aún no existe o está vacía
+    if (isNews && apiContents.length === 0) {
+      const fallbackContents = await $fetch<{ success: boolean, data: any[] }>(
+        `${apiBaseUrl}/platforms/laguialinux/contents?type=news&per_page=100`,
+        { timeout: 2500 }
+      ).catch(() => null)
+      if (fallbackContents?.success && Array.isArray(fallbackContents.data)) {
+        apiContents = fallbackContents.data
+      }
+    }
+    if (isNews && apiCategories.length === 0) {
+      const fallbackCategories = await $fetch<{ success: boolean, data: any[] }>(
+        `${apiBaseUrl}/platforms/laguialinux/categories`,
+        { timeout: 2500 }
+      ).catch(() => null)
+      if (fallbackCategories?.success && Array.isArray(fallbackCategories.data)) {
+        apiCategories = fallbackCategories.data
+      }
+    }
   } catch {
     // API no disponible
   }

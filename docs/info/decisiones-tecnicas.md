@@ -55,4 +55,19 @@ Registro de decisiones de diseño técnico, selección de stack y arquitectura a
   - El despliegue de cada dominio solo requiere compilar o ejecutar con su respectivo archivo `.env`.
 
 ---
-> Creado: 2026-10-12 · Última revisión: 2026-10-12
+
+## ADR-06: Frontend Estático (Sin Node.js en Servidor) + Carga Dinámica en Cliente desde API V2 y Sitemap Nocturno
+
+- **Contexto**: En el servidor de producción (Apache2) no se ejecuta ningún backend de Nuxt ni proceso Node.js persistente para este frontend, pero las noticias, guías y entradas de blog se publican continuamente desde el CMS/API V2 y deben mostrarse de inmediato sin depender de redespliegues manuales.
+- **Decisión**:
+  1. Compilar y desplegar el frontend como artefacto estático (`pnpm generate`) servido directamente por Apache2.
+  2. Mantener **toda la carga editorial 100% dinámica en el cliente contra la API V2** (`useApiClient` con `ETag`/`304` y revalidación `onMounted(() => refresh())` en portadas, catálogos, categorías, etiquetas y lectores).
+  3. Configurar fallback SPA hacia `/200.html` en `public/.htaccess` para que slugs recién publicados en la API se resuelvan en vivo en el navegador sin devolver un 404 estático.
+  4. Regenerar el `sitemap.xml` cada noche automáticamente mediante scripts programados.
+- **Consecuencias**:
+  - Cero consumo de procesos Node.js en producción y despliegue atómico sencillo en Apache2.
+  - Los contenidos publicados en la API V2 aparecen al instante tanto en `laguialinux.com` como en `news.laguialinux.com`.
+  - Requiere que los orígenes públicos autorizados (`https://laguialinux.com` y `https://news.laguialinux.com`) tengan permisos CORS habilitados en la API V2.
+
+---
+> Creado: 2026-10-12 · Última revisión: 2026-12-11

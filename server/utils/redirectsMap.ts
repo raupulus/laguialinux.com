@@ -365,8 +365,12 @@ export function resolveLegacyRedirect(
   pathname: string,
   query: Record<string, any>
 ): string | null {
-  // Ignorar activos estáticos, API y rutas internas
+  // Ignorar activos estáticos, API y rutas internas (incluidos shells SPA 200.html y 404.html)
   if (
+    pathname === "/200.html" ||
+    pathname === "/404.html" ||
+    pathname === "/index.html" ||
+    pathname.endsWith("/_payload.json") ||
     pathname.startsWith("/_nuxt") ||
     pathname.startsWith("/api") ||
     pathname.startsWith("/__") ||
