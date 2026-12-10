@@ -70,15 +70,88 @@ const subcategoriesList = computed(() => {
   )
 })
 
-// 4. MAPEO DE ICONOS LUCIDE SEGURO
-const getCategoryIcon = (iconName?: string | null): string => {
-  if (!iconName) return 'lucide:folder'
-  if (iconName.includes(':')) return iconName
+// 4. MAPEO DE ICONOS LUCIDE / HEROICONS SEGURO (compatible con nombres Filament heroicon-*)
+const HEROICON_TO_LUCIDE: Record<string, string> = {
+  'server-stack': 'lucide:server',
+  'circle-stack': 'lucide:database',
+  'squares-2x2': 'lucide:layout-grid',
+  bolt: 'lucide:zap',
+  'globe-alt': 'lucide:globe',
+  'globe-europe-africa': 'lucide:globe',
+  'shield-check': 'lucide:shield-check',
+  'shield-exclamation': 'lucide:shield-alert',
+  cube: 'lucide:box',
+  'cube-transparent': 'lucide:box',
+  'command-line': 'lucide:terminal',
+  'cpu-chip': 'lucide:cpu',
+  wrench: 'lucide:wrench',
+  'wrench-screwdriver': 'lucide:wrench',
+  'lock-closed': 'lucide:lock',
+  folder: 'lucide:folder',
+  'folder-open': 'lucide:folder',
+  newspaper: 'lucide:newspaper',
+  'book-open': 'lucide:book-open',
+  'code-bracket': 'lucide:code-2',
+  'code-bracket-square': 'lucide:code-2',
+  cloud: 'lucide:cloud',
+  sparkles: 'lucide:sparkles',
+  cog: 'lucide:settings',
+  'cog-6-tooth': 'lucide:settings',
+  'cog-8-tooth': 'lucide:settings',
+  'magnifying-glass': 'lucide:search',
+  users: 'lucide:users',
+  'computer-desktop': 'lucide:monitor',
+  'rocket-launch': 'lucide:rocket',
+  fire: 'lucide:flame',
+  'document-text': 'lucide:file-text',
+  'archive-box': 'lucide:archive',
+}
+
+const SLUG_FALLBACK_ICONS: Record<string, string> = {
+  administracion: 'lucide:server',
+  almacenamiento: 'lucide:database',
+  ciberseguridad: 'lucide:shield-alert',
+  vulnerabilidades: 'lucide:shield-alert',
+  comandos: 'lucide:terminal',
+  distribuciones: 'lucide:layout-grid',
+  hardware: 'lucide:cpu',
+  'kernel-linux': 'lucide:settings',
+  optimizacion: 'lucide:zap',
+  redes: 'lucide:globe',
+  seguridad: 'lucide:shield-check',
+  software: 'lucide:box',
+  'software-libre': 'lucide:sparkles',
+  'cloud-servidores': 'lucide:cloud',
+  investigacion: 'lucide:search',
+}
+
+const getCategoryIcon = (iconName?: string | null, slug?: string | null): string => {
+  const raw = iconName?.trim()
+  if (!raw) {
+    const normalizedSlug = slug?.trim().toLowerCase() || ''
+    return SLUG_FALLBACK_ICONS[normalizedSlug] || 'lucide:folder'
+  }
+  if (raw.includes(':')) return raw
+
+  const heroMatch = raw.match(/^heroicon-([osmc])-(.+)$/)
+  if (heroMatch) {
+    const [, variant, baseName] = heroMatch
+    if (HEROICON_TO_LUCIDE[baseName]) {
+      return HEROICON_TO_LUCIDE[baseName]
+    }
+    if (variant === 's') return `heroicons:${baseName}-solid`
+    if (variant === 'm') return `heroicons:${baseName}-20-solid`
+    if (variant === 'c') return `heroicons:${baseName}-16-solid`
+    return `heroicons:${baseName}`
+  }
+
   const iconMap: Record<string, string> = {
     terminal: 'lucide:terminal',
     'hard-drive': 'lucide:hard-drive',
     network: 'lucide:network',
     'shield-alert': 'lucide:shield-alert',
+    'shield-check': 'lucide:shield-check',
+    shield: 'lucide:shield',
     zap: 'lucide:zap',
     cpu: 'lucide:cpu',
     layers: 'lucide:layers',
@@ -92,8 +165,20 @@ const getCategoryIcon = (iconName?: string | null): string => {
     sparkles: 'lucide:sparkles',
     server: 'lucide:server',
     sliders: 'lucide:sliders',
+    activity: 'lucide:activity',
+    lock: 'lucide:lock',
+    search: 'lucide:search',
+    'trash-2': 'lucide:trash-2',
+    'fast-forward': 'lucide:fast-forward',
+    database: 'lucide:database',
+    globe: 'lucide:globe',
+    box: 'lucide:box',
+    cloud: 'lucide:cloud',
+    'code-2': 'lucide:code-2',
+    settings: 'lucide:settings',
+    'layout-grid': 'lucide:layout-grid',
   }
-  return iconMap[iconName] || `lucide:${iconName}`
+  return iconMap[raw] || `lucide:${raw}`
 }
 
 // 5. ESTADO MÓVIL Y ACORDEÓN
@@ -382,7 +467,7 @@ onBeforeUnmount(() => {
                     class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 border border-slate-800 shrink-0"
                     :class="activeRootSlug === cat.slug ? (isNews ? 'text-orange-400' : 'text-emerald-400') : 'text-slate-400'"
                   >
-                    <Icon :name="getCategoryIcon(cat.icon)" class="h-4 w-4" />
+                    <Icon :name="getCategoryIcon(cat.icon, cat.slug)" class="h-4 w-4" />
                   </div>
                   <div class="min-w-0">
                     <div class="font-heading text-xs font-bold truncate">{{ cat.name }}</div>
@@ -417,7 +502,7 @@ onBeforeUnmount(() => {
                       class="flex h-10 w-10 items-center justify-center rounded-xl shrink-0 border"
                       :class="isNews ? 'border-orange-500/30 bg-orange-500/10 text-orange-400' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'"
                     >
-                      <Icon :name="getCategoryIcon(activeRootCategory.icon)" class="h-5 w-5" />
+                      <Icon :name="getCategoryIcon(activeRootCategory.icon, activeRootCategory.slug)" class="h-5 w-5" />
                     </div>
                     <div>
                       <div class="flex items-center gap-2">
@@ -458,7 +543,7 @@ onBeforeUnmount(() => {
                       <div class="flex items-center justify-between mb-1.5">
                         <div class="flex items-center gap-2 min-w-0">
                           <Icon
-                            :name="getCategoryIcon(sub.icon)"
+                            :name="getCategoryIcon(sub.icon, sub.slug)"
                             class="h-4 w-4 shrink-0"
                             :class="isNews ? 'text-orange-400' : 'text-emerald-400'"
                           />
@@ -664,7 +749,7 @@ onBeforeUnmount(() => {
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
                     <Icon
-                      :name="getCategoryIcon(cat.icon)"
+                      :name="getCategoryIcon(cat.icon, cat.slug)"
                       class="h-4 w-4 shrink-0"
                       :class="isNews ? 'text-orange-400' : 'text-emerald-400'"
                     />

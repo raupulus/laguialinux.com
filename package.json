@@ -25,6 +25,8 @@
     ]
   },
   "devDependencies": {
+    "@iconify-json/heroicons": "^1.2.3",
+    "@iconify-json/lucide": "^1.2.165",
     "@nuxt/icon": "^2.5.1",
     "@tailwindcss/vite": "^4.3.3",
     "tailwindcss": "^4.3.3"
