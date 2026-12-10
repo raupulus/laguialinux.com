@@ -66,9 +66,13 @@ onMounted(() => {
   refreshNewsHome()
 })
 
-const allNews = computed<ContentResource[]>(() => {
+const apiNewsOnly = computed<ContentResource[]>(() => {
   const remote = newsHomeData.value?.items
-  if (Array.isArray(remote) && remote.length > 0) return remote
+  return Array.isArray(remote) ? remote : []
+})
+
+const allNews = computed<ContentResource[]>(() => {
+  if (apiNewsOnly.value.length > 0) return apiNewsOnly.value
   return SAMPLE_NEWS as unknown as ContentResource[]
 })
 
@@ -200,9 +204,9 @@ const handleNewsletterSubmit = async () => {
       </div>
     </div>
 
-    <!-- MONITOR DE ALERTAS CVE CRÍTICAS REACTIVO (4.13) -->
+    <!-- MONITOR DE ALERTAS CVE CRÍTICAS REACTIVO (4.13 - SOLO ALERTAS REALES ÚLTIMAS 72H) -->
     <div class="mt-4">
-      <CveAlertBanner />
+      <CveAlertBanner :news-items="apiNewsOnly" />
     </div>
 
     <!-- WIDGET KERNEL WATCHER (4.12 - CLIENT-SIDE AUTOMATIZADO SIN NODEJS) -->

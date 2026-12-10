@@ -61,7 +61,7 @@ Inventario verificado de componentes Vue/Nuxt implementados en el directorio `co
 - **`SearchModal` (`components/SearchModal.vue`)**: Modal interactivo `Cmd+K` con debounce y búsqueda en vivo contra la API V2 (`/contents?q=...`).
 - **`ContentRenderer` (`components/ContentRenderer.vue`)**: Renderizador estructurado de bloques Editor.js, Markdown y HTML.
 - **`KernelWatcherWidget` (`components/KernelWatcherWidget.vue`)**: Monitor en vivo de versiones oficiales del kernel Linux.
-- **`CveAlertBanner` (`components/CveAlertBanner.vue`)**: Banner de alertas CVE críticas (CVSS >= 9.0).
+- **`CveAlertBanner` (`components/CveAlertBanner.vue`)**: Banner reactivo de alertas CVE y de seguridad críticas alimentado dinámicamente por la API V2; solo se muestra si existe una alerta real publicada en las últimas 72 horas (oculto por defecto si no hay ninguna alerta reciente).
 - **`AdSlot` (`components/AdSlot.vue`)**: Contenedor publicitario anti-CLS con reserva de altura.
 
 ---
