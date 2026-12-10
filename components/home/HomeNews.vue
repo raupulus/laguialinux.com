@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import type { CategoryResource, ContentResource } from '~/types'
 import { DEFAULT_CATEGORIES } from '~/utils/categoriesData'
-import { SAMPLE_NEWS } from '~/utils/sampleContentsData'
 import { formatDate, formatRelativeDate } from '~/utils/formatters'
 
 const { platform } = usePlatform()
@@ -16,6 +15,16 @@ const newsletterFeedback = ref('')
 // =============================================================================
 // Carga dinámica de noticias, tendencias y categorías desde API V2
 // =============================================================================
+const newsHomeCache = useState<{
+  items: ContentResource[]
+  highlights: any
+  categories: CategoryResource[]
+}>(`home-news-cache-${platform.value.slug}`, () => ({
+  items: [],
+  highlights: null,
+  categories: [],
+}))
+
 const {
   data: newsHomeData,
   refresh: refreshNewsHome,
@@ -57,7 +66,13 @@ const {
       fetchCategories(),
     ])
 
-    return { items, highlights, categories }
+    const merged = {
+      items: items.length > 0 ? items : newsHomeCache.value.items,
+      highlights: highlights || newsHomeCache.value.highlights,
+      categories: categories.length > 0 ? categories : newsHomeCache.value.categories,
+    }
+    newsHomeCache.value = merged
+    return merged
   }
 )
 
@@ -72,8 +87,7 @@ const apiNewsOnly = computed<ContentResource[]>(() => {
 })
 
 const allNews = computed<ContentResource[]>(() => {
-  if (apiNewsOnly.value.length > 0) return apiNewsOnly.value
-  return SAMPLE_NEWS as unknown as ContentResource[]
+  return apiNewsOnly.value
 })
 
 const extractHighlightList = (bucket: any): ContentResource[] => {

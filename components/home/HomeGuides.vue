@@ -21,6 +21,16 @@ const handleHeroSearch = () => {
 // =============================================================================
 // Carga dinámica desde API V2 (con refresco en cliente para despliegue estático)
 // =============================================================================
+const homeFeedCache = useState<{
+  guides: ContentResource[]
+  news: ContentResource[]
+  blog: ContentResource[]
+}>(`home-guides-cache-${platform.value.slug}`, () => ({
+  guides: [],
+  news: [],
+  blog: [],
+}))
+
 const {
   data: homeFeedData,
   refresh: refreshHomeFeed,
@@ -69,7 +79,13 @@ const {
     }
 
     const [guides, news, blog] = await Promise.all([fetchGuides(), fetchNews(), fetchBlog()])
-    return { guides, news, blog }
+    const merged = {
+      guides: guides.length > 0 ? guides : homeFeedCache.value.guides,
+      news: news.length > 0 ? news : homeFeedCache.value.news,
+      blog: blog.length > 0 ? blog : homeFeedCache.value.blog,
+    }
+    homeFeedCache.value = merged
+    return merged
   }
 )
 
