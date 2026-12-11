@@ -60,10 +60,13 @@ if (isValidHeaderCategories(headerCategoriesRes.value)) {
 }
 
 watch(
-  () => headerCategoriesRes.value?.data,
-  (cats) => {
+  () => headerCategoriesRes.value,
+  (res) => {
+    const cats = res?.data
     if (Array.isArray(cats)) {
-      nav.setCategories(cats)
+      const meta = (res as any)?.meta
+      const isTypeScoped = Boolean(meta?.type || meta?.filtered_by_type)
+      nav.setCategories(cats, isTypeScoped)
     }
   },
   { immediate: true }
@@ -87,6 +90,11 @@ const featuredHeaderCategories = computed(() => {
   if (!Array.isArray(list) || list.length === 0) return []
   const withContents = list.filter((c) => Number(c.contents_count || 0) > 0)
   const source = withContents.length >= 2 ? withContents : list
+  if (isNews.value && nav.categoriesTypeScoped) {
+    return [...source]
+      .sort((a, b) => Number(b.contents_count || 0) - Number(a.contents_count || 0))
+      .slice(0, 4)
+  }
   return source.slice(0, 4)
 })
 </script>

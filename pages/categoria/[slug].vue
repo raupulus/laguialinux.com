@@ -11,6 +11,7 @@ import type {
 import {
   estimateReadingLabel,
   extractContentTags,
+  GUIDES_CANONICAL_DOMAIN,
   isExternalHref,
   resolveContentHref,
 } from '~/utils/contentRouting'
@@ -30,6 +31,9 @@ const { platform, isNews } = usePlatform()
 const api = useApiClient()
 
 const isOrangeTheme = computed(() => platform.value.themeAccent === 'orange' || isNews.value)
+const isSharedNewsPortal = computed(
+  () => isNews.value && platform.value.apiPlatformSlug !== 'news'
+)
 
 // =============================================================================
 // 1. Identificación y Validación de la Categoría Raíz (o Subcategoría Directa)
@@ -387,6 +391,68 @@ watch(
   }
 )
 
+const apiCategoriesTypeScoped = computed(() => {
+  const meta = (categoriesResponse.value as any)?.meta
+  return Boolean(meta?.type || meta?.filtered_by_type)
+})
+
+const rootCategoryTotalsBySlug = reactive<Record<string, number>>({})
+
+const rootCategoryRealTotal = computed<number | null>(() => {
+  const slug = (currentCategory.value?.slug || categorySlug.value).toLowerCase()
+  if (!slug) return null
+  return typeof rootCategoryTotalsBySlug[slug] === 'number' ? rootCategoryTotalsBySlug[slug] : null
+})
+
+watch(
+  [apiContentsResponse, activeSubcategorySlug, searchQuery, currentCategory, categorySlug],
+  () => {
+    if (!activeSubcategorySlug.value && !searchQuery.value) {
+      const total = apiContentsResponse.value?.meta?.total
+      const slug = (currentCategory.value?.slug || categorySlug.value).toLowerCase()
+      if (slug && typeof total === 'number') {
+        rootCategoryTotalsBySlug[slug] = total
+      }
+    }
+  },
+  { immediate: true }
+)
+
+// Indica si `contents_count` del árbol de categorías coincide con el tipo del portal activo
+const hasReliableSubcategoryCounts = computed<boolean>(() => {
+  if (!isSharedNewsPortal.value || apiCategoriesTypeScoped.value) return true
+  if (rootCategoryRealTotal.value === null || !currentCategory.value) return false
+  return Number(currentCategory.value.contents_count ?? -1) === rootCategoryRealTotal.value
+})
+
+const allPillCount = computed<number | null>(() => {
+  if (!isSharedNewsPortal.value || apiCategoriesTypeScoped.value) {
+    return rootCategoryRealTotal.value ?? currentCategory.value?.contents_count ?? 0
+  }
+  return rootCategoryRealTotal.value
+})
+
+const visibleSubcategories = computed<SubcategoryResource[]>(() => {
+  if (isSharedNewsPortal.value && rootCategoryRealTotal.value === 0 && !activeSubcategorySlug.value) {
+    return []
+  }
+  if (hasReliableSubcategoryCounts.value) {
+    const withItems = subcategories.value.filter(
+      (s) => s.contents_count === undefined || Number(s.contents_count) > 0 || s.slug === activeSubcategorySlug.value
+    )
+    if (withItems.length > 0) return withItems
+  }
+  return subcategories.value
+})
+
+const guidesPortalCategoryUrl = computed(() => {
+  const rootSlug = currentCategory.value?.slug || categorySlug.value
+  const subQuery = activeSubcategorySlug.value
+    ? `?subcategoria=${encodeURIComponent(activeSubcategorySlug.value)}`
+    : ''
+  return `https://${GUIDES_CANONICAL_DOMAIN}/categoria/${rootSlug}${subQuery}`
+})
+
 const paginationMeta = computed(() => {
   if (apiContentsResponse.value?.meta) {
     return apiContentsResponse.value.meta
@@ -437,9 +503,19 @@ if (isValidTagsResponse(tagsResponse.value)) {
   rememberPreservedAsyncData(nuxtApp, categoryTagsAsyncKey, tagsResponse.value)
 }
 
+const apiTagsTypeScoped = computed(() => {
+  const meta = (tagsResponse.value as any)?.meta
+  return Boolean(meta?.type || meta?.filtered_by_type)
+})
+
+const showTagCloudCounts = computed(() => !isSharedNewsPortal.value || apiTagsTypeScoped.value)
+
 const tags = computed<TagResource[]>(() => {
   if (Array.isArray(tagsResponse.value?.data)) {
-    return [...tagsResponse.value.data]
+    const list = tagsResponse.value.data
+    const withContents = list.filter((t) => Number(t.contents_count || 0) > 0)
+    const source = withContents.length > 0 ? withContents : list
+    return [...source]
       .sort((a, b) => (b.contents_count || 0) - (a.contents_count || 0))
       .slice(0, 24)
   }
@@ -626,7 +702,7 @@ useSeoEngine(() => ({
 
           <div class="flex flex-wrap md:flex-col items-start md:items-end gap-2.5 text-xs font-mono shrink-0">
             <span class="px-4 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-slate-200 shadow-sm">
-              📊 <strong>{{ paginationMeta.total ?? currentCategory?.contents_count ?? 0 }}</strong> {{ isNews ? 'Noticias' : 'Publicaciones' }}
+              📊 <strong>{{ paginationMeta.total }}</strong> {{ isNews ? 'Noticias' : 'Publicaciones' }}
             </span>
           </div>
         </div>
@@ -634,7 +710,7 @@ useSeoEngine(() => ({
 
       <!-- 3. BARRA DE PÍLDORAS DE SUBCATEGORÍAS -->
       <section
-        v-if="subcategories.length > 0"
+        v-if="visibleSubcategories.length > 0"
         class="rounded-2xl border border-slate-800/90 bg-slate-950/80 p-5 shadow-xl backdrop-blur-sm space-y-4"
         aria-label="Subcategorías y especialidades"
       >
@@ -642,7 +718,7 @@ useSeoEngine(() => ({
           <div class="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-slate-300">
             <span>Especialidades y Subtemas</span>
             <span class="px-2 py-0.5 rounded text-[10px] bg-slate-900 border border-slate-800 text-slate-400">
-              {{ subcategories.length }} subtemas disponibles
+              {{ visibleSubcategories.length }} subtemas disponibles
             </span>
           </div>
 
@@ -671,10 +747,10 @@ useSeoEngine(() => ({
                   : 'text-slate-300 hover:bg-slate-800'"
               >
                 <span>Todos los subtemas</span>
-                <span>{{ currentCategory?.contents_count ?? 0 }}</span>
+                <span v-if="allPillCount !== null">{{ allPillCount }}</span>
               </button>
               <button
-                v-for="sub in subcategories"
+                v-for="sub in visibleSubcategories"
                 :key="sub.slug"
                 type="button"
                 @click="setSubcategory(sub.slug); closeDropdown()"
@@ -684,7 +760,7 @@ useSeoEngine(() => ({
                   : 'text-slate-300 hover:bg-slate-800'"
               >
                 <span>{{ sub.name }}</span>
-                <span>{{ sub.contents_count ?? 0 }}</span>
+                <span v-if="hasReliableSubcategoryCounts">{{ sub.contents_count ?? 0 }}</span>
               </button>
             </div>
           </div>
@@ -704,15 +780,16 @@ useSeoEngine(() => ({
             <Icon name="lucide:layout-grid" class="w-3.5 h-3.5" />
             <span>Todas</span>
             <span
+              v-if="allPillCount !== null"
               class="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
               :class="!activeSubcategorySlug ? 'bg-slate-950/20 text-slate-950 font-bold' : 'bg-slate-950 text-slate-400'"
             >
-              {{ currentCategory?.contents_count ?? 0 }}
+              {{ allPillCount }}
             </span>
           </button>
 
           <button
-            v-for="sub in subcategories"
+            v-for="sub in visibleSubcategories"
             :key="sub.slug"
             type="button"
             @click="toggleSubcategory(sub.slug)"
@@ -734,7 +811,7 @@ useSeoEngine(() => ({
             />
             <span>{{ sub.name }}</span>
             <span
-              v-if="typeof sub.contents_count === 'number'"
+              v-if="hasReliableSubcategoryCounts && typeof sub.contents_count === 'number'"
               class="px-1.5 py-0.2 rounded-full text-[10px] font-mono shrink-0"
               :class="activeSubcategorySlug === sub.slug
                 ? (isOrangeTheme ? 'bg-orange-500/30 text-orange-200 font-bold' : 'bg-emerald-500/30 text-emerald-200 font-bold')
@@ -846,28 +923,56 @@ useSeoEngine(() => ({
           <!-- ESTADO VACÍO -->
           <div
             v-else-if="displayedContents.length === 0"
-            class="p-12 text-center bg-slate-950 border border-slate-800 rounded-2xl space-y-3"
+            class="p-12 text-center bg-slate-950 border border-slate-800 rounded-2xl space-y-4"
           >
             <div class="text-3xl" aria-hidden="true">🔍</div>
             <h2 class="text-lg font-bold text-white">
-              {{ isOffline ? 'No se pudo consultar la API' : (isNews ? 'No se encontraron noticias' : 'No se encontraron publicaciones') }}
-            </h2>
-            <p class="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
               {{
                 isOffline
-                  ? 'Revisa la conexión e inténtalo nuevamente.'
-                  : 'No hay publicaciones que coincidan con los filtros activos en esta categoría.'
+                  ? 'No se pudo consultar la API'
+                  : (activeSubcategorySlug || searchQuery)
+                    ? (isNews ? 'No se encontraron noticias con estos filtros' : 'No se encontraron publicaciones')
+                    : (isNews ? `Todavía no hay noticias en ${currentCategory?.name || categorySlug}` : 'No se encontraron publicaciones')
               }}
+            </h2>
+            <p class="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+              <template v-if="isOffline">
+                Revisa la conexión e inténtalo nuevamente.
+              </template>
+              <template v-else-if="isSharedNewsPortal && !searchQuery && ((activeSubcategory?.contents_count ?? currentCategory?.contents_count ?? 0) > 0)">
+                Las publicaciones de esta categoría corresponden a guías y manuales técnicos disponibles en el portal principal (laguialinux.com).
+              </template>
+              <template v-else>
+                No hay publicaciones que coincidan con los filtros activos en esta categoría.
+              </template>
             </p>
-            <button
-              v-if="isOffline || activeSubcategorySlug || searchQuery"
-              type="button"
-              @click="isOffline ? refresh() : resetCategoryFilters()"
-              class="px-4 py-2 rounded-xl text-slate-950 font-bold text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer"
-              :class="isOrangeTheme ? 'bg-orange-500 hover:bg-orange-400' : 'bg-emerald-600 hover:bg-emerald-500 text-white'"
-            >
-              {{ isOffline ? 'Reintentar' : 'Restablecer Filtros' }}
-            </button>
+            <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                v-if="isOffline || activeSubcategorySlug || searchQuery"
+                type="button"
+                @click="isOffline ? refresh() : resetCategoryFilters()"
+                class="px-4 py-2 rounded-xl text-slate-950 font-bold text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer"
+                :class="isOrangeTheme ? 'bg-orange-500 hover:bg-orange-400' : 'bg-emerald-600 hover:bg-emerald-500 text-white'"
+              >
+                {{ isOffline ? 'Reintentar' : 'Restablecer Filtros' }}
+              </button>
+              <a
+                v-if="!isOffline && isSharedNewsPortal && ((activeSubcategory?.contents_count ?? currentCategory?.contents_count ?? 0) > 0)"
+                :href="guidesPortalCategoryUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs font-mono uppercase tracking-wider transition-colors"
+              >
+                Ver guías en laguialinux.com ↗
+              </a>
+              <NuxtLink
+                v-if="!isOffline && isNews && !activeSubcategorySlug && !searchQuery"
+                to="/"
+                class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs font-mono uppercase tracking-wider transition-colors"
+              >
+                Ver todas las noticias
+              </NuxtLink>
+            </div>
           </div>
 
           <!-- LISTADO DE TARJETAS DE CONTENIDO -->
@@ -1083,7 +1188,7 @@ useSeoEngine(() => ({
                 ]"
                 class="px-2.5 py-1 rounded-lg font-mono transition-all hover:scale-105"
               >
-                #{{ t.name }} <span class="opacity-75 text-[10px]">({{ t.contents_count || 0 }})</span>
+                #{{ t.name }}<span v-if="showTagCloudCounts" class="opacity-75 text-[10px]"> ({{ t.contents_count || 0 }})</span>
               </NuxtLink>
             </div>
           </div>

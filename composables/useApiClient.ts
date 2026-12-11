@@ -439,16 +439,28 @@ export const useApiClient = () => {
    */
   const getCategories = async (options?: ApiClientRequestOptions): Promise<ApiResponse<CategoryResource[]>> => {
     const target = resolvePlatformSlug(options)
+    const query: Record<string, any> = { ...(options?.query || {}) }
+    if (!options?.platformSlug && platformSlug.value === 'news' && target !== 'news' && !query.type) {
+      query.type = 'news'
+    }
+    const reqOptions: ApiClientRequestOptions | undefined =
+      Object.keys(query).length > 0 ? { ...(options || {}), query } : options
     try {
-      const res = await request<CategoryResource[]>(`/platforms/${target}/categories`, options)
+      const res = await request<CategoryResource[]>(`/platforms/${target}/categories`, reqOptions)
       const isUnmodified304 = res?.success === true && res?.data === null && res?.message === 'Sin modificaciones'
       if (!isUnmodified304 && canFallbackNewsToMain(options) && (res?.data == null || (Array.isArray(res.data) && res.data.length === 0))) {
-        return await request<CategoryResource[]>('/platforms/laguialinux/categories', options)
+        return await request<CategoryResource[]>('/platforms/laguialinux/categories', {
+          ...(options || {}),
+          query: { ...(options?.query || {}), type: 'news' },
+        })
       }
       return res
     } catch (err) {
       if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
-        return request<CategoryResource[]>('/platforms/laguialinux/categories', options)
+        return request<CategoryResource[]>('/platforms/laguialinux/categories', {
+          ...(options || {}),
+          query: { ...(options?.query || {}), type: 'news' },
+        })
       }
       throw err
     }
@@ -459,16 +471,28 @@ export const useApiClient = () => {
    */
   const getTags = async (options?: ApiClientRequestOptions): Promise<ApiResponse<TagResource[]>> => {
     const target = resolvePlatformSlug(options)
+    const query: Record<string, any> = { ...(options?.query || {}) }
+    if (!options?.platformSlug && platformSlug.value === 'news' && target !== 'news' && !query.type) {
+      query.type = 'news'
+    }
+    const reqOptions: ApiClientRequestOptions | undefined =
+      Object.keys(query).length > 0 ? { ...(options || {}), query } : options
     try {
-      const res = await request<TagResource[]>(`/platforms/${target}/tags`, options)
+      const res = await request<TagResource[]>(`/platforms/${target}/tags`, reqOptions)
       const isUnmodified304 = res?.success === true && res?.data === null && res?.message === 'Sin modificaciones'
       if (!isUnmodified304 && canFallbackNewsToMain(options) && (res?.data == null || (Array.isArray(res.data) && res.data.length === 0))) {
-        return await request<TagResource[]>('/platforms/laguialinux/tags', options)
+        return await request<TagResource[]>('/platforms/laguialinux/tags', {
+          ...(options || {}),
+          query: { ...(options?.query || {}), type: 'news' },
+        })
       }
       return res
     } catch (err) {
       if (canFallbackNewsToMain(options) && (err as ApiError)?.status === 404) {
-        return request<TagResource[]>('/platforms/laguialinux/tags', options)
+        return request<TagResource[]>('/platforms/laguialinux/tags', {
+          ...(options || {}),
+          query: { ...(options?.query || {}), type: 'news' },
+        })
       }
       throw err
     }

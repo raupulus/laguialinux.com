@@ -68,7 +68,10 @@ const fetchFacets = async () => {
   ])
 
   if (catsRes.status === 'fulfilled' && Array.isArray(catsRes.value?.data)) {
-    categories.value = catsRes.value.data
+    const rawCats = catsRes.value.data
+    const isScoped = Boolean((catsRes.value as any)?.meta?.type || (catsRes.value as any)?.meta?.filtered_by_type)
+    const withItems = isScoped ? rawCats.filter((c) => Number(c.contents_count || 0) > 0) : rawCats
+    categories.value = withItems.length > 0 ? withItems : rawCats
   }
 
   if (infoRes.status === 'fulfilled') {
@@ -81,10 +84,11 @@ const fetchFacets = async () => {
   }
 
   if (tagsRes.status === 'fulfilled' && Array.isArray(tagsRes.value?.data)) {
-    suggestedTopics.value = tagsRes.value.data
-      .filter((t: any) => t?.name || t?.slug)
+    suggestedTopics.value = [...tagsRes.value.data]
+      .filter((t: any) => t?.name && Number(t.contents_count || 0) > 0 && t.name.length >= 3 && !/^\d+$/.test(String(t.slug || '')))
+      .sort((a: any, b: any) => Number(b.contents_count || 0) - Number(a.contents_count || 0))
       .slice(0, 8)
-      .map((t: any) => String(t.slug || t.name))
+      .map((t: any) => String(t.name || t.slug))
   }
 }
 
@@ -320,10 +324,10 @@ onMounted(() => {
         </div>
 
         <h1 class="text-2xl sm:text-4xl font-black font-heading text-white tracking-tight">
-          Explora comandos, tutoriales y noticias
+          {{ isNews ? 'Explora noticias, seguridad, kernel y lanzamientos' : 'Explora comandos, tutoriales y noticias' }}
         </h1>
         <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-          Encuentra soluciones inmediatas para administración de sistemas GNU/Linux, seguridad, optimización y almacenamiento.
+          {{ isNews ? 'Busca en todo el archivo de actualidad GNU/Linux, distribuciones, ciberseguridad, CVE y hardware.' : 'Encuentra soluciones inmediatas para administración de sistemas GNU/Linux, seguridad, optimización y almacenamiento.' }}
         </p>
       </div>
 
@@ -375,7 +379,7 @@ onMounted(() => {
     <section class="rounded-2xl border border-slate-800 bg-slate-950/80 p-5 space-y-4 shadow-xl backdrop-blur-sm" aria-label="Filtros de búsqueda">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <!-- FACETA 1: TIPO DE CONTENIDO -->
-        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none max-w-full">
+        <div v-if="!isNews" class="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none max-w-full">
           <button
             v-for="t in contentTypes"
             :key="t.slug"
@@ -388,6 +392,9 @@ onMounted(() => {
           >
             {{ t.name }}
           </button>
+        </div>
+        <div v-else class="text-xs font-mono text-orange-400 font-semibold">
+          Ámbito: Noticias de actualidad
         </div>
 
         <!-- SELECTORES: CATEGORÍA Y ORDENACIÓN -->

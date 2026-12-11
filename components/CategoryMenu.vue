@@ -16,8 +16,18 @@ const nav = useNavigationStore()
 const route = useRoute()
 
 // 1. CATEGORÍAS REACTIVAS SINCRONIZADAS DESDE APPHEADER / PINIA STORE (SIN DOBLE FETCH NI HYDRATION MISMATCH)
+const showCategoryCounts = computed<boolean>(() => {
+  const isSharedNewsPortal = isNews.value && platform.value.apiPlatformSlug !== 'news'
+  return !isSharedNewsPortal || nav.categoriesTypeScoped
+})
+
 const rawCategories = computed<CategoryResource[]>(() => {
-  return Array.isArray(nav.categories) ? nav.categories : []
+  const list = Array.isArray(nav.categories) ? nav.categories : []
+  if (nav.categoriesTypeScoped) {
+    const withContents = list.filter((c) => Number(c.contents_count || 0) > 0)
+    if (withContents.length > 0) return withContents
+  }
+  return list
 })
 
 // 2. SELECCIÓN DE RAÍZ ACTIVA
@@ -468,6 +478,7 @@ onBeforeUnmount(() => {
                 </div>
 
                 <span
+                  v-if="showCategoryCounts"
                   class="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ml-2"
                   :class="activeRootSlug === cat.slug
                     ? (isNews ? 'bg-orange-500 text-black' : 'bg-emerald-400 text-black')
@@ -499,7 +510,7 @@ onBeforeUnmount(() => {
                     <div>
                       <div class="flex items-center gap-2">
                         <h3 class="font-heading text-sm font-bold text-white">{{ activeRootCategory.name }}</h3>
-                        <span class="text-[10px] font-mono text-slate-400">({{ activeRootCategory.contents_count }} publicaciones)</span>
+                        <span v-if="showCategoryCounts" class="text-[10px] font-mono text-slate-400">({{ activeRootCategory.contents_count }} publicaciones)</span>
                       </div>
                       <p class="text-[11px] text-slate-400 line-clamp-1 mt-0.5">
                         {{ activeRootCategory.description }}
@@ -514,7 +525,7 @@ onBeforeUnmount(() => {
                     class="text-xs font-bold transition-colors inline-flex items-center gap-1 shrink-0 px-3 py-1.5 rounded-xl border border-slate-800 bg-slate-950 hover:bg-slate-800"
                     :class="isNews ? 'text-orange-400 hover:text-orange-300' : 'text-emerald-400 hover:text-emerald-300'"
                   >
-                    Ver todas ({{ activeRootCategory.contents_count }})
+                    Ver todas<template v-if="showCategoryCounts"> ({{ activeRootCategory.contents_count }})</template>
                     <Icon name="lucide:arrow-right" class="h-3 w-3" />
                   </NuxtLink>
                 </div>
@@ -546,7 +557,7 @@ onBeforeUnmount(() => {
                             {{ sub.name }}
                           </span>
                         </div>
-                        <span class="font-mono text-[10px] text-slate-500 ml-1 shrink-0">
+                        <span v-if="showCategoryCounts" class="font-mono text-[10px] text-slate-500 ml-1 shrink-0">
                           {{ sub.contents_count }}
                         </span>
                       </div>
@@ -753,7 +764,7 @@ onBeforeUnmount(() => {
                     <span class="font-bold text-white text-xs truncate">{{ cat.name }}</span>
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400">
+                    <span v-if="showCategoryCounts" class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400">
                       {{ cat.contents_count }}
                     </span>
                     <Icon
@@ -777,7 +788,7 @@ onBeforeUnmount(() => {
                     class="block py-1 text-[11px] font-bold hover:underline"
                     :class="isNews ? 'text-orange-400' : 'text-emerald-400'"
                   >
-                    Ver todo en {{ cat.name }} ({{ cat.contents_count }}) &rarr;
+                    Ver todo en {{ cat.name }}<template v-if="showCategoryCounts"> ({{ cat.contents_count }})</template> &rarr;
                   </NuxtLink>
 
                   <!-- LISTADO DE SUBCATEGORÍAS (/categoria/[slug]?subcategoria=[subslug]) -->
@@ -793,7 +804,7 @@ onBeforeUnmount(() => {
                         <span class="text-slate-500">&bull;</span>
                         <span class="truncate">{{ sub.name }}</span>
                       </span>
-                      <span class="text-[10px] font-mono text-slate-500 ml-1">{{ sub.contents_count }}</span>
+                      <span v-if="showCategoryCounts" class="text-[10px] font-mono text-slate-500 ml-1">{{ sub.contents_count }}</span>
                     </NuxtLink>
                   </template>
                   <div v-else class="py-1 text-[11px] text-slate-500 italic">

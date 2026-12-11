@@ -7,11 +7,19 @@ export const useNavigationStore = defineStore('navigation', () => {
   const isMobileDrawerOpen = ref(false)
   const activeRootCategory = ref<string | null>(null)
   const categories = ref<CategoryResource[]>([])
+  const categoriesTypeScoped = ref(false)
 
-  const categoriesCount = computed(() => categories.value.length)
+  const categoriesCount = computed(() => {
+    if (categoriesTypeScoped.value) {
+      const withContents = categories.value.filter((c) => Number(c.contents_count || 0) > 0)
+      if (withContents.length > 0) return withContents.length
+    }
+    return categories.value.length
+  })
 
-  const setCategories = (items: CategoryResource[]) => {
+  const setCategories = (items: CategoryResource[], isTypeScoped = false) => {
     categories.value = Array.isArray(items) ? items : []
+    categoriesTypeScoped.value = Boolean(isTypeScoped)
   }
 
   const setActiveRootCategory = (slug: string | null) => {
@@ -72,6 +80,7 @@ export const useNavigationStore = defineStore('navigation', () => {
     isMobileDrawerOpen,
     activeRootCategory,
     categories,
+    categoriesTypeScoped,
     categoriesCount,
     setCategories,
     setActiveRootCategory,

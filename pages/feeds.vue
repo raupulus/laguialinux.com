@@ -128,11 +128,20 @@ const activeFeeds = computed<FeedCard[]>(() => {
   const remoteCategories: CategoryResource[] = Array.isArray(categoriesResponse.value?.data)
     ? categoriesResponse.value!.data
     : []
+  const isSharedNewsPortal = isNews.value && platform.value.apiPlatformSlug !== 'news'
+  const apiTypeScoped = Boolean(
+    (categoriesResponse.value as any)?.meta?.type ||
+      (categoriesResponse.value as any)?.meta?.filtered_by_type
+  )
+  const visibleCategories = apiTypeScoped
+    ? remoteCategories.filter((c) => Number(c.contents_count || 0) > 0)
+    : remoteCategories
+  const showCounts = !isSharedNewsPortal || apiTypeScoped
 
-  const categoryCards: FeedCard[] = remoteCategories.map((cat) => ({
+  const categoryCards: FeedCard[] = (visibleCategories.length > 0 ? visibleCategories : remoteCategories).map((cat) => ({
     id: `cat-${cat.slug}`,
     title: cat.name,
-    badge: typeof cat.contents_count === 'number' ? `Temático (${cat.contents_count})` : 'Temático',
+    badge: showCounts && typeof cat.contents_count === 'number' ? `Temático (${cat.contents_count})` : 'Temático',
     format: 'RSS 2.0',
     description:
       cat.description ||

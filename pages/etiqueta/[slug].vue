@@ -11,6 +11,7 @@ import {
   estimateReadingLabel,
   extractContentTags,
   extractPrimaryCategory,
+  GUIDES_CANONICAL_DOMAIN,
   isExternalHref,
   resolveContentHref,
 } from '~/utils/contentRouting'
@@ -131,6 +132,17 @@ if (isValidPlatformInfoResponse(platformInfoResponse.value)) {
   rememberPreservedAsyncData(nuxtApp, tagPlatformInfoAsyncKey, platformInfoResponse.value)
 }
 
+const isSharedNewsPortal = computed(
+  () => isNews.value && platform.value.apiPlatformSlug !== 'news'
+)
+
+const apiTagsTypeScoped = computed(() => {
+  const meta = (tagsResponse.value as any)?.meta
+  return Boolean(meta?.type || meta?.filtered_by_type)
+})
+
+const showTagCounts = computed(() => !isSharedNewsPortal.value || apiTagsTypeScoped.value)
+
 const allTags = computed<TagResource[]>(() => {
   if (Array.isArray(tagsResponse.value?.data)) {
     return tagsResponse.value.data
@@ -139,10 +151,16 @@ const allTags = computed<TagResource[]>(() => {
 })
 
 const popularTags = computed<TagResource[]>(() => {
-  return [...allTags.value]
+  const withContents = allTags.value.filter((t) => Number(t.contents_count || 0) > 0)
+  const source = withContents.length > 0 ? withContents : allTags.value
+  return [...source]
     .sort((a, b) => (b.contents_count || 0) - (a.contents_count || 0))
     .slice(0, 24)
 })
+
+const guidesPortalTagUrl = computed(
+  () => `https://${GUIDES_CANONICAL_DOMAIN}/etiqueta/${encodeURIComponent(tagSlug.value)}`
+)
 
 const matchedTag = computed<TagResource | undefined>(() => {
   return allTags.value.find((t) => t.slug.toLowerCase() === tagSlug.value.toLowerCase())
@@ -489,10 +507,10 @@ useSeoEngine(() => ({
           <div class="flex items-center gap-3 sm:self-center shrink-0">
             <div class="px-5 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-center font-mono shadow-sm">
               <span class="block text-2xl sm:text-3xl font-black" :class="isNews ? 'text-orange-400' : 'text-emerald-400'">
-                {{ paginationMeta.total ?? currentTag.contents_count ?? 0 }}
+                {{ paginationMeta.total }}
               </span>
               <span class="text-[10px] text-slate-400 uppercase tracking-wider">
-                Publicaciones
+                {{ isNews ? 'Noticias' : 'Publicaciones' }}
               </span>
             </div>
           </div>
@@ -514,7 +532,7 @@ useSeoEngine(() => ({
                 ? (isNews ? 'bg-orange-500 text-black shadow-md' : 'bg-emerald-500 text-black shadow-md')
                 : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800 hover:border-slate-700'"
             >
-              #{{ t.name }} <span class="opacity-75 text-[10px]">({{ t.contents_count || 0 }})</span>
+              #{{ t.name }}<span v-if="showTagCounts" class="opacity-75 text-[10px]"> ({{ t.contents_count || 0 }})</span>
             </button>
           </div>
         </div>
@@ -522,7 +540,7 @@ useSeoEngine(() => ({
 
       <!-- 3. BARRA DE HERRAMIENTAS Y ORDEN -->
       <section class="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-950/70 p-4 rounded-2xl border border-slate-800" aria-label="Filtros por tipo y orden">
-        <div class="flex flex-wrap items-center gap-2">
+        <div v-if="!isNews" class="flex flex-wrap items-center gap-2">
           <span class="text-xs font-mono text-slate-400">Tipo:</span>
           <button
             v-for="t in contentTypes"
@@ -534,6 +552,9 @@ useSeoEngine(() => ({
           >
             {{ t.name }}
           </button>
+        </div>
+        <div v-else class="text-xs font-mono text-slate-400">
+          Mostrando noticias con <strong class="text-orange-400">#{{ currentTag.slug }}</strong>
         </div>
 
         <div class="flex items-center gap-3 text-xs text-slate-400">
@@ -581,32 +602,54 @@ useSeoEngine(() => ({
             🏷️
           </div>
           <h2 class="font-heading text-xl font-bold text-white">
-            {{ isOffline ? 'No se pudo consultar la API' : `No hay publicaciones con la etiqueta #${currentTag.slug}` }}
-          </h2>
-          <p class="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
             {{
               isOffline
-                ? 'Verifica la conexión e inténtalo de nuevo.'
-                : 'Actualmente no hay contenidos publicados con esta etiqueta o el filtro seleccionado no coincide con ningún resultado.'
+                ? 'No se pudo consultar la API'
+                : isNews
+                  ? `Todavía no hay noticias con la etiqueta #${currentTag.slug}`
+                  : `No hay publicaciones con la etiqueta #${currentTag.slug}`
             }}
+          </h2>
+          <p class="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
+            <template v-if="isOffline">
+              Verifica la conexión e inténtalo de nuevo.
+            </template>
+            <template v-else-if="isSharedNewsPortal && (matchedTag?.contents_count ?? 0) > 0">
+              Las publicaciones etiquetadas con <strong>#{{ currentTag.slug }}</strong> corresponden a guías y manuales disponibles en el portal principal (laguialinux.com).
+            </template>
+            <template v-else>
+              Actualmente no hay contenidos publicados con esta etiqueta o el filtro seleccionado no coincide con ningún resultado.
+            </template>
           </p>
-          <button
-            v-if="isOffline"
-            type="button"
-            @click="refresh()"
-            class="inline-block px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
-            :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
-          >
-            Reintentar
-          </button>
-          <NuxtLink
-            v-else
-            :to="isNews ? '/' : '/guias'"
-            class="inline-block px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
-            :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
-          >
-            {{ isNews ? 'Volver a portada de noticias' : 'Ver catálogo general de guías' }}
-          </NuxtLink>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button
+              v-if="isOffline"
+              type="button"
+              @click="refresh()"
+              class="inline-block px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
+              :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
+            >
+              Reintentar
+            </button>
+            <template v-else>
+              <a
+                v-if="isSharedNewsPortal && (matchedTag?.contents_count ?? 0) > 0"
+                :href="guidesPortalTagUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md"
+              >
+                Ver guías en laguialinux.com ↗
+              </a>
+              <NuxtLink
+                :to="isNews ? '/' : '/guias'"
+                class="inline-block px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
+                :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
+              >
+                {{ isNews ? 'Volver a portada de noticias' : 'Ver catálogo general de guías' }}
+              </NuxtLink>
+            </template>
+          </div>
         </div>
 
         <!-- GRID DE TARJETAS -->

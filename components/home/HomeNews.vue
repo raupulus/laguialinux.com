@@ -180,7 +180,9 @@ const trendingNews = computed<ContentResource[]>(() => {
 const filterCategories = computed<CategoryResource[]>(() => {
   const remote = newsHomeData.value?.categories
   if (Array.isArray(remote) && remote.length > 0) {
-    return remote.slice(0, 6)
+    const withContents = remote.filter((c) => Number(c.contents_count || 0) > 0)
+    const source = withContents.length > 0 ? withContents : remote
+    return source.slice(0, 6)
   }
   return []
 })

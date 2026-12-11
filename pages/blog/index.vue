@@ -55,10 +55,15 @@ const { data: blogCategoriesResponse, refresh: refreshCategories } = await useAs
   )
   if (import.meta.client) lastCategoriesClientFetchAt = Date.now()
   try {
-    const res = await api.getCategories()
+    const res = await api.getCategories({ query: { type: 'blog' } })
     if (Array.isArray(res?.data)) {
-      rememberPreservedAsyncData(nuxtApp, blogCategoriesAsyncKey, res.data, isValidBlogCategories)
-      return res.data
+      const isScoped = Boolean((res as any)?.meta?.type || (res as any)?.meta?.filtered_by_type)
+      const list = isScoped
+        ? res.data.filter((c) => Number(c.contents_count || 0) > 0)
+        : res.data
+      const finalList = list.length > 0 ? list : res.data
+      rememberPreservedAsyncData(nuxtApp, blogCategoriesAsyncKey, finalList, isValidBlogCategories)
+      return finalList
     }
     if (isUnmodifiedEmptyResponse(res) && prevCategories) return prevCategories
     return []

@@ -13,6 +13,7 @@ import {
   extractPrimaryCategory,
   GUIDES_CANONICAL_DOMAIN,
   isExternalHref,
+  NEWS_CANONICAL_DOMAIN,
   resolveContentHref,
 } from '~/utils/contentRouting'
 import {
@@ -133,7 +134,7 @@ const { data: categoriesResponse, refresh: refreshCategories } = await useAsyncD
   )
   if (import.meta.client) lastCategoriesClientFetchAt = Date.now()
   try {
-    const res = await api.getCategories()
+    const res = await api.getCategories({ query: { type: 'guide' } })
     if (isUnmodifiedEmptyResponse(res) && prevCategories) return prevCategories
     rememberPreservedAsyncData(nuxtApp, catalogCategoriesAsyncKey, res, isValidCategoriesResponse)
     return res
@@ -187,12 +188,30 @@ if (isValidPlatformInfoResponse(platformInfoResponse.value)) {
   rememberPreservedAsyncData(nuxtApp, catalogPlatformInfoAsyncKey, platformInfoResponse.value)
 }
 
+const apiCategoriesTypeScoped = computed(() => {
+  const meta = (categoriesResponse.value as any)?.meta
+  return Boolean(meta?.type || meta?.filtered_by_type)
+})
+
+const showCategoryCountBadges = computed(
+  () => selectedType.value === 'all' || apiCategoriesTypeScoped.value
+)
+
 const categories = computed<CategoryResource[]>(() => {
   if (Array.isArray(categoriesResponse.value?.data)) {
-    return categoriesResponse.value.data
+    const list = categoriesResponse.value.data
+    if (apiCategoriesTypeScoped.value) {
+      const withItems = list.filter((c) => Number(c.contents_count || 0) > 0)
+      if (withItems.length > 0) return withItems
+    }
+    return list
   }
   return []
 })
+
+const selectedCategoryObj = computed(() =>
+  categories.value.find((c) => c.slug === selectedCategory.value)
+)
 
 const contentTypes = computed(() => {
   const rawTypes = (platformInfoResponse.value?.data as any)?.contents?.types
@@ -512,7 +531,7 @@ useSeoEngine(() => ({
             >
               <span>{{ cat.name }}</span>
               <span
-                v-if="typeof cat.contents_count === 'number'"
+                v-if="showCategoryCountBadges && typeof cat.contents_count === 'number'"
                 class="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
                 :class="selectedCategory === cat.slug
                   ? (isNews ? 'bg-orange-500/30 text-orange-200' : 'bg-emerald-500/30 text-emerald-200')
@@ -637,14 +656,33 @@ useSeoEngine(() => ({
                 : 'No hay publicaciones que coincidan con los criterios de filtrado seleccionados. Prueba a buscar con otros términos o restablece los filtros.'
             }}
           </p>
-          <button
-            type="button"
-            @click="isOffline ? refresh() : resetAllFilters()"
-            class="px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
-            :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
-          >
-            {{ isOffline ? 'Reintentar' : 'Restablecer todos los filtros' }}
-          </button>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              @click="isOffline ? refresh() : resetAllFilters()"
+              class="px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
+              :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
+            >
+              {{ isOffline ? 'Reintentar' : 'Restablecer todos los filtros' }}
+            </button>
+            <button
+              v-if="!isOffline && selectedType !== 'all' && selectedCategory"
+              type="button"
+              @click="setType('all')"
+              class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
+            >
+              Ver todo el catálogo en esta categoría
+            </button>
+            <a
+              v-if="!isOffline && selectedCategory && (selectedCategoryObj?.contents_count ?? 0) > 0"
+              :href="`https://${NEWS_CANONICAL_DOMAIN}/categoria/${selectedCategory}`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-5 py-2.5 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 text-orange-300 border border-orange-500/30 font-mono text-xs font-bold uppercase tracking-wider transition-all"
+            >
+              Ver en noticias ↗
+            </a>
+          </div>
         </div>
 
         <!-- GRID DE TARJETAS -->

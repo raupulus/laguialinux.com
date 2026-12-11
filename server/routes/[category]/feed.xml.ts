@@ -63,11 +63,12 @@ export default defineEventHandler(async (event) => {
     ((config.public?.apiPlatformSlug as string) || 'laguialinux').trim() || 'laguialinux'
   const canFallbackNews = isNews && apiPlatformSlug === 'news'
   const typeParam = isNews && apiPlatformSlug !== 'news' ? 'type=news&' : ''
+  const taxonomyTypeQuery = isNews && apiPlatformSlug !== 'news' ? '?type=news' : ''
 
   // 1. Validar categoría contra el árbol real de la API V2 (raíz o subcategoría)
   let categoriesTree: any[] = []
   const catsRes = await $fetch<{ success?: boolean; data?: any[] }>(
-    `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`,
+    `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories${taxonomyTypeQuery}`,
     { timeout: 5000 }
   ).catch(() => null)
 

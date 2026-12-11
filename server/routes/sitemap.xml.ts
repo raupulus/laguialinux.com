@@ -148,6 +148,7 @@ export default defineEventHandler(async (event) => {
   const apiPlatformSlug =
     ((config.public?.apiPlatformSlug as string) || 'laguialinux').trim() || 'laguialinux'
   const canFallbackNews = isNews && apiPlatformSlug === 'news'
+  const taxonomyTypeQuery = isNews && apiPlatformSlug !== 'news' ? '?type=news' : ''
   const contentsEndpoint =
     isNews && apiPlatformSlug !== 'news'
       ? `/platforms/${apiPlatformSlug}/contents?type=news`
@@ -161,11 +162,11 @@ export default defineEventHandler(async (event) => {
     const [contentsList, categoriesRes, tagsRes] = await Promise.all([
       fetchAllContents(apiBaseUrl, contentsEndpoint),
       $fetch<{ success?: boolean; data?: any[] }>(
-        `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`,
+        `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories${taxonomyTypeQuery}`,
         { timeout: 5000 }
       ).catch(() => null),
       $fetch<{ success?: boolean; data?: any[] }>(
-        `${apiBaseUrl}/platforms/${apiPlatformSlug}/tags`,
+        `${apiBaseUrl}/platforms/${apiPlatformSlug}/tags${taxonomyTypeQuery}`,
         { timeout: 5000 }
       ).catch(() => null),
     ])

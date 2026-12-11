@@ -34,10 +34,12 @@ async function discoverApiPrerenderRoutes(routes: Set<string>) {
     }
   }
 
+  const taxonomyTypeQuery = isNews && apiPlatformSlug !== 'news' ? '?type=news' : ''
+
   // 1. Categorías y canales RSS por categoría
-  let categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`)
+  let categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/categories${taxonomyTypeQuery}`)
   if (canFallbackNews && (!Array.isArray(categoriesRes?.data) || categoriesRes.data.length === 0)) {
-    categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/laguialinux/categories`)
+    categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/laguialinux/categories?type=news`)
   }
   if (Array.isArray(categoriesRes?.data)) {
     for (const cat of categoriesRes.data) {
@@ -79,9 +81,9 @@ async function discoverApiPrerenderRoutes(routes: Set<string>) {
 
   // 3. Top etiquetas principales cuando la plataforma tiene contenidos publicados
   if (contents.length > 0) {
-    let tagsRes = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/tags`)
+    let tagsRes = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/tags${taxonomyTypeQuery}`)
     if (canFallbackNews && (!Array.isArray(tagsRes?.data) || tagsRes.data.length === 0)) {
-      tagsRes = await fetchJson(`${apiBaseUrl}/platforms/laguialinux/tags`)
+      tagsRes = await fetchJson(`${apiBaseUrl}/platforms/laguialinux/tags?type=news`)
     }
     if (Array.isArray(tagsRes?.data)) {
       const topTags = [...tagsRes.data]

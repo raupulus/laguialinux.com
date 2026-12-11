@@ -444,6 +444,7 @@ async function main() {
   const isNews = platformSlug === 'news'
   const canFallbackNews = isNews && apiPlatformSlug === 'news'
   const typeParam = isNews && apiPlatformSlug !== 'news' ? 'type=news&' : ''
+  const taxonomyTypeQuery = isNews && apiPlatformSlug !== 'news' ? '?type=news' : ''
   const contentsEndpoint =
     isNews && apiPlatformSlug !== 'news'
       ? `/platforms/${apiPlatformSlug}/contents?type=news`
@@ -482,11 +483,11 @@ async function main() {
   ).catch(() => [])
 
   const categoriesPayload = await fetchJsonWithTimeout(
-    `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`
+    `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories${taxonomyTypeQuery}`
   ).catch(() => ({ data: [] }))
 
   const tagsPayload = await fetchJsonWithTimeout(
-    `${apiBaseUrl}/platforms/${apiPlatformSlug}/tags`
+    `${apiBaseUrl}/platforms/${apiPlatformSlug}/tags${taxonomyTypeQuery}`
   ).catch(() => ({ data: [] }))
 
   if (canFallbackNews && contents.length === 0) {

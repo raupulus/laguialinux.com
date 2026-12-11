@@ -286,7 +286,11 @@ await runAdversarial('2.3 Decoupled news portal (slug=news, apiPlatformSlug=lagu
     );
     const contentsCall = calledRequests.find((r) => r.url.endsWith('/platforms/laguialinux/contents'));
     assert(Boolean(contentsCall), 'Expected direct call to /platforms/laguialinux/contents');
-    assert(contentsCall.query.type === 'news', `Expected type=news enforced, got ${contentsCall.query.type}`);
+    assert(contentsCall.query.type === 'news', `Expected type=news enforced on contents, got ${contentsCall.query.type}`);
+    const categoriesCall = calledRequests.find((r) => r.url.endsWith('/platforms/laguialinux/categories'));
+    assert(Boolean(categoriesCall) && categoriesCall.query.type === 'news', 'Expected type=news forwarded on categories');
+    const tagsCall = calledRequests.find((r) => r.url.endsWith('/platforms/laguialinux/tags'));
+    assert(Boolean(tagsCall) && tagsCall.query.type === 'news', 'Expected type=news forwarded on tags');
   } finally {
     currentPlatform = prevPlatform;
   }

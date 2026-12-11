@@ -9,7 +9,7 @@
 
 ### Qué hace
 - Gestiona el estado reactivo de apertura/cierre del mega-menú de categorías (`isCategoryMenuOpen`), del modal de búsqueda global `Cmd+K` (`isSearchOpen`) y del drawer lateral móvil (`isMobileDrawerOpen`).
-- Almacena la lista real de categorías raíz cargadas desde la API V2 (`categories`) y expone el getter computado `categoriesCount` para mostrar en `AppHeader.vue` el número exacto y dinámico de categorías disponibles (sin valores fijos hardcodeados).
+- Almacena la lista real de categorías raíz cargadas desde la API V2 (`categories`), indica si los recuentos vienen filtrados por tipo (`categoriesTypeScoped`) y expone el getter computado `categoriesCount` para mostrar en `AppHeader.vue` el número exacto y dinámico de categorías disponibles (sin valores fijos hardcodeados ni contadores globales engañosos en portales filtrados por tipo).
 - Mantiene la categoría raíz activa en el mega-menú (`activeRootCategory`) y aplica exclusión mutua entre menús y buscador.
 
 ### Qué NO hace
@@ -26,6 +26,7 @@ isSearchOpen: Ref<boolean>
 isMobileDrawerOpen: Ref<boolean>
 activeRootCategory: Ref<string | null>
 categories: Ref<CategoryResource[]>
+categoriesTypeScoped: Ref<boolean>
 categoriesCount: ComputedRef<number>
 ```
 
@@ -33,7 +34,7 @@ categoriesCount: ComputedRef<number>
 
 ## 3. Flujos principales
 
-1. **Sincronización dinámica de categorías**: `CategoryMenu.vue` consulta `api.getCategories()` (en SSG y en `onMounted`) e invoca `navigationStore.setCategories(list)`. `AppHeader.vue` muestra reactivamente `navigationStore.categoriesCount` solo cuando es mayor que `0`.
+1. **Sincronización dinámica de categorías**: `AppHeader.vue` consulta `api.getCategories()` (en SSG y en `onMounted`) e invoca `navigationStore.setCategories(list, isTypeScoped)`. `CategoryMenu.vue` oculta recuentos globales sin filtrar por tipo en `news.laguialinux.com` para evitar contradicciones entre guías y noticias.
 2. **Exclusión mutua de paneles**: `toggleCategoryMenu()`, `openSearch()` y `toggleMobileDrawer()` cierran automáticamente los demás paneles abiertos.
 
 ---
@@ -42,7 +43,7 @@ categoriesCount: ComputedRef<number>
 
 - Estado y getters: `isCategoryMenuOpen`, `isSearchOpen`, `isMobileDrawerOpen`, `activeRootCategory`, `categories`, `categoriesCount`.
 - Acciones:
-  - `setCategories(list: CategoryResource[])`
+  - `setCategories(list: CategoryResource[], isTypeScoped?: boolean)`
   - `setActiveRootCategory(slug: string | null)`
   - `toggleCategoryMenu()`, `closeCategoryMenu()`
   - `openSearch()`, `toggleSearch()`, `closeSearch()`
