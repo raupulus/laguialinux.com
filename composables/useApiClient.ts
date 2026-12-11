@@ -236,6 +236,7 @@ export const useApiClient = () => {
   const { platform } = usePlatform()
   const baseUrl = computed(() => platform.value.apiBaseUrl || 'http://localhost:8000/api/v2')
   const platformSlug = computed(() => platform.value.slug)
+  const apiPlatformSlug = computed(() => platform.value.apiPlatformSlug || platform.value.slug)
 
   // Memoria reactiva aislada para SSR y sincronizada con el cliente
   const memoryCache = useState<Record<string, ETagCacheEntry<any>>>('lgl_api_etag_cache', () => ({}))
@@ -411,11 +412,11 @@ export const useApiClient = () => {
   // =========================================================================
 
   const resolvePlatformSlug = (options?: ApiClientRequestOptions): string => {
-    return options?.platformSlug || platformSlug.value
+    return options?.platformSlug || apiPlatformSlug.value
   }
 
   const canFallbackNewsToMain = (options?: ApiClientRequestOptions): boolean => {
-    return !options?.platformSlug && platformSlug.value === 'news'
+    return !options?.platformSlug && platformSlug.value === 'news' && apiPlatformSlug.value === 'news'
   }
 
   /**
@@ -481,7 +482,10 @@ export const useApiClient = () => {
     options?: ApiClientRequestOptions
   ): Promise<ApiPaginatedResponse<ContentResource>> => {
     const target = resolvePlatformSlug(options)
-    const query = { ...(options?.query || {}), ...(params || {}) }
+    const query: Record<string, any> = { ...(options?.query || {}), ...(params || {}) }
+    if (!options?.platformSlug && platformSlug.value === 'news' && target !== 'news' && !query.type) {
+      query.type = 'news'
+    }
     try {
       const res = await request<ContentResource[]>(`/platforms/${target}/contents`, {
         ...options,
@@ -769,6 +773,7 @@ export const useApiClient = () => {
   return {
     baseUrl,
     platformSlug,
+    apiPlatformSlug,
     request,
     getPlatformInfo,
     getCategories,

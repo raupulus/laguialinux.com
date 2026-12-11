@@ -243,6 +243,55 @@ await runAdversarial('2.2 Cache isolation between multiple tenants (laguialinux 
   assert(keys.some(k => k.includes('/platforms/news/categories')), 'Contains news key');
 });
 
+await runAdversarial('2.3 Decoupled news portal (slug=news, apiPlatformSlug=laguialinux) emits zero /platforms/news/* requests and enforces type=news', async () => {
+  globalThis.__state = {};
+  globalThis.sessionStorage.clear();
+
+  const calledRequests = [];
+  globalThis.$fetch.raw = async (url, opts) => {
+    calledRequests.push({ url, query: opts?.query || {} });
+    if (url.includes('/platforms/news')) {
+      return {
+        status: 404,
+        headers: new Headers(),
+        _data: { success: false, message: 'Plataforma no encontrada' },
+      };
+    }
+    return {
+      status: 200,
+      headers: new Headers({ etag: '"decoupled-tag"' }),
+      _data: { success: true, message: 'OK', data: { id: 2, slug: 'laguialinux' } },
+    };
+  };
+
+  const prevPlatform = { ...currentPlatform };
+  currentPlatform = {
+    slug: 'news',
+    apiPlatformSlug: 'laguialinux',
+    apiBaseUrl: 'http://localhost:8000/api/v2',
+  };
+
+  try {
+    const client = useApiClient();
+    await client.getCategories();
+    await client.getTags();
+    await client.getHighlights({ type: 'all', limit: 6 });
+    await client.getContents({ q: 'kernel', per_page: 8 });
+    const resolvedId = await client.resolvePlatformId();
+
+    assert(resolvedId === 2, `Expected resolved platform id 2, got ${resolvedId}`);
+    assert(
+      calledRequests.every((r) => !r.url.includes('/platforms/news')),
+      `Must never call /platforms/news/*, called: ${JSON.stringify(calledRequests)}`
+    );
+    const contentsCall = calledRequests.find((r) => r.url.endsWith('/platforms/laguialinux/contents'));
+    assert(Boolean(contentsCall), 'Expected direct call to /platforms/laguialinux/contents');
+    assert(contentsCall.query.type === 'news', `Expected type=news enforced, got ${contentsCall.query.type}`);
+  } finally {
+    currentPlatform = prevPlatform;
+  }
+});
+
 // -----------------------------------------------------------------------------
 // 3. ADVERSARIAL ERROR NORMALIZATION
 // -----------------------------------------------------------------------------

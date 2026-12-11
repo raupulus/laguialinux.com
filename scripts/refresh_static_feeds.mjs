@@ -59,6 +59,7 @@ function parseCliArgs(argv) {
     const token = argv[i]
     if ((token === '--dir' || token === '--out-dir') && argv[i + 1]) args.dir = argv[++i]
     else if (token === '--platform' && argv[i + 1]) args.platform = argv[++i]
+    else if (token === '--api-platform' && argv[i + 1]) args.apiPlatform = argv[++i]
     else if (token === '--domain' && argv[i + 1]) args.domain = argv[++i]
     else if (token === '--api' && argv[i + 1]) args.api = argv[++i]
     else if (token === '--no-kernel') args.noKernel = true
@@ -435,7 +436,18 @@ async function main() {
     process.env.NUXT_PUBLIC_PLATFORM_SLUG ||
     'laguialinux'
   ).trim()
+  const apiPlatformSlug = (
+    cli.apiPlatform ||
+    process.env.NUXT_PUBLIC_API_PLATFORM_SLUG ||
+    'laguialinux'
+  ).trim() || 'laguialinux'
   const isNews = platformSlug === 'news'
+  const canFallbackNews = isNews && apiPlatformSlug === 'news'
+  const typeParam = isNews && apiPlatformSlug !== 'news' ? 'type=news&' : ''
+  const contentsEndpoint =
+    isNews && apiPlatformSlug !== 'news'
+      ? `/platforms/${apiPlatformSlug}/contents?type=news`
+      : `/platforms/${apiPlatformSlug}/contents`
   const domain = (
     cli.domain ||
     process.env.NUXT_PUBLIC_PLATFORM_DOMAIN ||
@@ -458,7 +470,7 @@ async function main() {
     : 'Guías, tutoriales, chuletas y referencia técnica sobre sistemas GNU/Linux.'
   const baseUrl = `https://${domain}`
 
-  console.log(`[refresh_static_feeds] Sincronizando ${platformSlug} (${baseUrl}) -> ${targetDir}`)
+  console.log(`[refresh_static_feeds] Sincronizando ${platformSlug} (API platform: ${apiPlatformSlug}, ${baseUrl}) -> ${targetDir}`)
   console.log(`[refresh_static_feeds] API V2 origen: ${apiBaseUrl}`)
 
   // Verificar conectividad a la API antes de tocar ficheros existentes
@@ -466,18 +478,18 @@ async function main() {
 
   let contents = await fetchAllPaginatedContents(
     apiBaseUrl,
-    `/platforms/${platformSlug}/contents`
+    contentsEndpoint
   ).catch(() => [])
 
-  let categoriesPayload = await fetchJsonWithTimeout(
-    `${apiBaseUrl}/platforms/${platformSlug}/categories`
+  const categoriesPayload = await fetchJsonWithTimeout(
+    `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`
   ).catch(() => ({ data: [] }))
 
   const tagsPayload = await fetchJsonWithTimeout(
-    `${apiBaseUrl}/platforms/${platformSlug}/tags`
+    `${apiBaseUrl}/platforms/${apiPlatformSlug}/tags`
   ).catch(() => ({ data: [] }))
 
-  if (isNews && contents.length === 0) {
+  if (canFallbackNews && contents.length === 0) {
     contents = await fetchAllPaginatedContents(
       apiBaseUrl,
       '/platforms/laguialinux/contents?type=news'
@@ -485,7 +497,7 @@ async function main() {
   }
 
   let categories = Array.isArray(categoriesPayload?.data) ? categoriesPayload.data : []
-  if (isNews && categories.length === 0) {
+  if (canFallbackNews && categories.length === 0) {
     const fallbackCats = await fetchJsonWithTimeout(
       `${apiBaseUrl}/platforms/laguialinux/categories`
     ).catch(() => ({ data: [] }))
@@ -495,7 +507,7 @@ async function main() {
   }
 
   let tags = Array.isArray(tagsPayload?.data) ? tagsPayload.data : []
-  if (isNews && tags.length === 0 && contents.length > 0) {
+  if (canFallbackNews && tags.length === 0 && contents.length > 0) {
     const fallbackTags = await fetchJsonWithTimeout(
       `${apiBaseUrl}/platforms/laguialinux/tags`
     ).catch(() => ({ data: [] }))
@@ -563,10 +575,10 @@ async function main() {
   for (const catMeta of categoryTargets) {
     try {
       let catContentsRes = await fetchJsonWithTimeout(
-        `${apiBaseUrl}/platforms/${platformSlug}/contents?category=${encodeURIComponent(catMeta.slug)}&per_page=100&sort=-published_at`
+        `${apiBaseUrl}/platforms/${apiPlatformSlug}/contents?${typeParam}category=${encodeURIComponent(catMeta.slug)}&per_page=100&sort=-published_at`
       ).catch(() => null)
 
-      if (isNews && (!Array.isArray(catContentsRes?.data) || catContentsRes.data.length === 0)) {
+      if (canFallbackNews && (!Array.isArray(catContentsRes?.data) || catContentsRes.data.length === 0)) {
         catContentsRes = await fetchJsonWithTimeout(
           `${apiBaseUrl}/platforms/laguialinux/contents?type=news&category=${encodeURIComponent(catMeta.slug)}&per_page=100&sort=-published_at`
         ).catch(() => null)

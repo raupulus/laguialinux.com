@@ -47,6 +47,7 @@ import {
   waitForHydrationComplete,
 } from '../utils/asyncDataFallback.ts'
 import { formatCommand, isDestructiveCommand } from '../utils/terminalGuard.ts'
+import { formatDate, formatRelativeDate, formatYear } from '../utils/formatters.ts'
 import {
   calculateChmod,
   evaluateDistroRecommendation,
@@ -453,10 +454,74 @@ async function runSuite1CodebaseHygiene() {
     'Resiliencia SPA en portadas: HomeGuides y HomeNews preservan /_payload.json al navegar desde rutas de detalle',
     missingHomeHydration.join(', ')
   )
+
+  // 1.12 Desacoplamiento NUXT_PUBLIC_API_PLATFORM_SLUG (evita 404s a /platforms/news/* en producción)
+  const apiPlatformEnvTemplates = [
+    '.env.example',
+    '.env.example.production',
+    '.env.news.example',
+    '.env.news.example.production',
+    '.env-guias.example',
+    '.env-noticias.example',
+  ]
+  const missingApiPlatformInEnv = apiPlatformEnvTemplates.filter((rel) => {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+    return !/NUXT_PUBLIC_API_PLATFORM_SLUG\s*=\s*["']?laguialinux["']?/.test(content)
+  })
+  check(
+    missingApiPlatformInEnv.length === 0,
+    'Plantillas .env*.example* declaran NUXT_PUBLIC_API_PLATFORM_SLUG=laguialinux para evitar 404 en /platforms/news/*',
+    missingApiPlatformInEnv.join(', ')
+  )
+
+  const decoupledFiles = [
+    'nuxt.config.ts',
+    'composables/usePlatform.ts',
+    'composables/useApiClient.ts',
+    'server/routes/sitemap.xml.ts',
+    'server/routes/feed.xml.ts',
+    'server/routes/atom.xml.ts',
+    'server/routes/[category]/feed.xml.ts',
+    'scripts/refresh_static_feeds.mjs',
+    'scripts/generate_env.sh',
+    'scripts/cron_sync.sh',
+  ]
+  const missingDecoupling = decoupledFiles.filter((rel) => {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+    return !content.includes('apiPlatformSlug') && !content.includes('NUXT_PUBLIC_API_PLATFORM_SLUG')
+  })
+  check(
+    missingDecoupling.length === 0,
+    'Desacoplamiento completo de plataforma API (apiPlatformSlug) en cliente, Nitro routes y scripts cron/env',
+    missingDecoupling.join(', ')
+  )
+
+  // 1.13 Hidratación determinista en portadas (sin formatRelativeDate directo en SSR/hidratación inicial)
+  const homeNewsSrc = fs.readFileSync(path.join(ROOT, 'components/home/HomeNews.vue'), 'utf8')
+  const homeNewsTemplate = homeNewsSrc.split('<template>')[1] || ''
+  check(
+    !homeNewsTemplate.includes('formatRelativeDate(') && homeNewsSrc.includes('formatHydrationSafeDate'),
+    'Hidratación SSR determinista: HomeNews.vue evita formatRelativeDate() directo en SSR/hidratación inicial'
+  )
 }
 
 async function runSuite2UnitTests() {
   console.log('\n▶ SUITE 2: Tests Unitarios de Módulos Reales TypeScript')
+
+  // 2.1b formatters.ts (determinismo timezone Europe/Madrid y relativo con referencia explícita)
+  check(
+    formatDate('2026-12-10T23:30:00Z') === '11 dic 2026',
+    'formatDate fija zona horaria Europe/Madrid (determinista entre servidor UTC y navegador)'
+  )
+  check(
+    formatYear('2026-12-31T23:30:00Z') === '2027',
+    'formatYear fija zona horaria Europe/Madrid'
+  )
+  const fixedNow = Date.parse('2026-12-11T14:00:00Z')
+  check(
+    formatRelativeDate('2026-12-11T12:00:00Z', fixedNow) === 'Hace 2 horas',
+    'formatRelativeDate calcula diferencias relativas de forma determinista'
+  )
 
   // 2.1 contentRouting.ts
   const newsItem = { slug: 'kernel-linux-nuevo', type: { slug: 'news' } }

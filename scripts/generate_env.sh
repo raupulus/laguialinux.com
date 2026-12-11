@@ -75,6 +75,7 @@ replace_or_add_var_in_file "${WORKSCRIPT}/.env" 'PATHNAME' "${PATHNAME:-${DEFAUL
 
 ## 2. Variables de Identidad y Metadatos de la Plataforma
 replace_or_add_var_in_file "${WORKSCRIPT}/.env" 'NUXT_PUBLIC_PLATFORM_SLUG' "${NUXT_PUBLIC_PLATFORM_SLUG:-${DEFAULT_SLUG}}"
+replace_or_add_var_in_file "${WORKSCRIPT}/.env" 'NUXT_PUBLIC_API_PLATFORM_SLUG' "${NUXT_PUBLIC_API_PLATFORM_SLUG:-laguialinux}"
 replace_or_add_var_in_file "${WORKSCRIPT}/.env" 'NUXT_PUBLIC_PLATFORM_DOMAIN' "${NUXT_PUBLIC_PLATFORM_DOMAIN:-${DEFAULT_DOMAIN}}"
 replace_or_add_var_in_file "${WORKSCRIPT}/.env" 'NUXT_PUBLIC_PLATFORM_NAME' "${NUXT_PUBLIC_PLATFORM_NAME:-${DEFAULT_NAME}}"
 replace_or_add_var_in_file "${WORKSCRIPT}/.env" 'NUXT_PUBLIC_PLATFORM_TAGLINE' "${NUXT_PUBLIC_PLATFORM_TAGLINE:-${DEFAULT_TAGLINE}}"

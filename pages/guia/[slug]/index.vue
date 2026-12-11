@@ -18,6 +18,7 @@ import {
   resolveContentHref,
   resolveContentKind,
 } from '~/utils/contentRouting'
+import { formatYear } from '~/utils/formatters'
 import {
   getPreservedAsyncData,
   isUnmodifiedEmptyResponse,
@@ -451,7 +452,7 @@ useSeoEngine(() => {
               <template v-if="guide.updated_at || guide.published_at">
                 <span class="text-slate-500">•</span>
                 <span class="text-slate-400">
-                  📅 Actualizado: {{ new Date((guide.updated_at || guide.published_at)!).getFullYear() }}
+                  📅 Actualizado: {{ formatYear(guide.updated_at || guide.published_at) }}
                 </span>
               </template>
             </div>

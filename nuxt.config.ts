@@ -12,7 +12,9 @@ const seoIndexingEnabled =
  */
 async function discoverApiPrerenderRoutes(routes: Set<string>) {
   const platformSlug = process.env.NUXT_PUBLIC_PLATFORM_SLUG || 'laguialinux'
+  const apiPlatformSlug = (process.env.NUXT_PUBLIC_API_PLATFORM_SLUG || 'laguialinux').trim() || 'laguialinux'
   const isNews = platformSlug === 'news'
+  const canFallbackNews = isNews && apiPlatformSlug === 'news'
   const apiBaseUrl = (process.env.NUXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api/v2').replace(/\/+$/, '')
 
   const fetchJson = async (url: string): Promise<any | null> => {
@@ -33,8 +35,8 @@ async function discoverApiPrerenderRoutes(routes: Set<string>) {
   }
 
   // 1. Categorías y canales RSS por categoría
-  let categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/${platformSlug}/categories`)
-  if (isNews && (!Array.isArray(categoriesRes?.data) || categoriesRes.data.length === 0)) {
+  let categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`)
+  if (canFallbackNews && (!Array.isArray(categoriesRes?.data) || categoriesRes.data.length === 0)) {
     categoriesRes = await fetchJson(`${apiBaseUrl}/platforms/laguialinux/categories`)
   }
   if (Array.isArray(categoriesRes?.data)) {
@@ -69,15 +71,16 @@ async function discoverApiPrerenderRoutes(routes: Set<string>) {
     return all
   }
 
-  let contents = await collectPaginatedContents(platformSlug)
-  if (isNews && contents.length === 0) {
+  const contentsExtraQuery = isNews && apiPlatformSlug !== 'news' ? '&type=news' : ''
+  let contents = await collectPaginatedContents(apiPlatformSlug, contentsExtraQuery)
+  if (canFallbackNews && contents.length === 0) {
     contents = await collectPaginatedContents('laguialinux', '&type=news')
   }
 
   // 3. Top etiquetas principales cuando la plataforma tiene contenidos publicados
   if (contents.length > 0) {
-    let tagsRes = await fetchJson(`${apiBaseUrl}/platforms/${platformSlug}/tags`)
-    if (isNews && (!Array.isArray(tagsRes?.data) || tagsRes.data.length === 0)) {
+    let tagsRes = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/tags`)
+    if (canFallbackNews && (!Array.isArray(tagsRes?.data) || tagsRes.data.length === 0)) {
       tagsRes = await fetchJson(`${apiBaseUrl}/platforms/laguialinux/tags`)
     }
     if (Array.isArray(tagsRes?.data)) {
@@ -105,7 +108,7 @@ async function discoverApiPrerenderRoutes(routes: Set<string>) {
       routes.add(`/guia/${item.slug}`)
       // Si la guía tiene múltiples pasos, descubrir los slugs de sus pasos
       if (Number(item.pages_count || 0) > 1) {
-        const det = await fetchJson(`${apiBaseUrl}/platforms/${platformSlug}/contents/${item.slug}?include=pages`)
+        const det = await fetchJson(`${apiBaseUrl}/platforms/${apiPlatformSlug}/contents/${item.slug}?include=pages`)
         if (Array.isArray(det?.data?.pages)) {
           for (const p of det.data.pages) {
             const stepSegment = p?.slug || (p?.order !== undefined ? String(p.order) : '')
@@ -174,6 +177,7 @@ export default defineNuxtConfig({
 
     public: {
       platformSlug: process.env.NUXT_PUBLIC_PLATFORM_SLUG || 'laguialinux',
+      apiPlatformSlug: process.env.NUXT_PUBLIC_API_PLATFORM_SLUG || 'laguialinux',
       platformDomain: process.env.NUXT_PUBLIC_PLATFORM_DOMAIN || 'laguialinux.com',
       platformName: process.env.NUXT_PUBLIC_PLATFORM_NAME || 'La Guía Linux',
       platformTagline: process.env.NUXT_PUBLIC_PLATFORM_TAGLINE || 'Portal de Guías, Tutoriales y Referencia Técnica de GNU/Linux',

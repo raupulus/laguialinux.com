@@ -14,6 +14,7 @@ const { platform } = usePlatform()
 const api = useApiClient()
 
 const copiedSlug = ref<string | null>(null)
+const isHydrated = ref(false)
 const newsletterEmail = ref('')
 const newsletterPrivacy = ref(false)
 const newsletterStatus = ref<'idle' | 'submitting' | 'success' | 'error'>('idle')
@@ -115,6 +116,7 @@ if (hasAnyNewsHomeData(newsHomeData.value)) {
 let isNewsHomeUnmounted = false
 
 onMounted(async () => {
+  isHydrated.value = true
   await waitForHydrationComplete(nuxtApp)
   if (!isNewsHomeUnmounted) {
     // Revalidación en vivo contra la API V2 en despliegues estáticos SSG
@@ -208,6 +210,16 @@ const getNewsTags = (item: any): string[] => {
     return tags.slice(0, 3).map((t) => t.slug)
   }
   return []
+}
+
+// Evita Hydration Mismatch en SSG: SSR e hidratación inicial usan fecha determinista (Europe/Madrid)
+// y solo tras `onMounted` se actualiza a marca temporal relativa ("Hace X horas").
+const formatHydrationSafeDate = (dateStr?: string | null): string => {
+  if (!dateStr) return 'Reciente'
+  if (!isHydrated.value) {
+    return formatDate(dateStr) || 'Reciente'
+  }
+  return formatRelativeDate(dateStr)
 }
 
 const handleCopyNewsLink = async (slug: string) => {
@@ -328,7 +340,7 @@ const handleNewsletterSubmit = async () => {
             <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300 font-mono font-medium">
               <span>⏱️ {{ estimateReadingLabel(leadNews) }}</span>
               <span class="text-slate-500">·</span>
-              <span class="text-orange-400 font-bold">{{ formatRelativeDate(leadNews.published_at) }}</span>
+              <span class="text-orange-400 font-bold">{{ formatHydrationSafeDate(leadNews.published_at) }}</span>
               <span class="text-slate-500">·</span>
               <span>Por Raúl Caro Pastorino</span>
             </div>
@@ -378,7 +390,7 @@ const handleNewsletterSubmit = async () => {
                 {{ getNewsCategory(sec) }}
               </span>
               <span class="text-[11px] text-slate-300 font-mono font-medium">
-                {{ formatRelativeDate(sec.published_at) }}
+                {{ formatHydrationSafeDate(sec.published_at) }}
               </span>
             </div>
             <h3 class="font-heading text-base font-bold text-white group-hover:text-orange-400 transition-colors leading-snug mb-2">
@@ -448,7 +460,7 @@ const handleNewsletterSubmit = async () => {
                         {{ getNewsCategory(item) }}
                       </span>
                       <span class="text-slate-300 text-xs italic font-serif font-medium">
-                        {{ formatDate(item.published_at) || formatRelativeDate(item.published_at) }}
+                        {{ formatDate(item.published_at) || 'Reciente' }}
                       </span>
                       <span class="text-slate-500">•</span>
                       <span class="text-slate-300 text-xs font-mono font-medium">
@@ -539,7 +551,7 @@ const handleNewsletterSubmit = async () => {
                     {{ trend.title }}
                   </h4>
                   <div class="text-[11px] text-slate-300 font-mono mt-0.5">
-                    {{ formatRelativeDate(trend.published_at) }}
+                    {{ formatHydrationSafeDate(trend.published_at) }}
                     <template v-if="trend.views_count"> · {{ trend.views_count.toLocaleString('es-ES') }} lecturas</template>
                   </div>
                 </div>

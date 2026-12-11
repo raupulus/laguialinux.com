@@ -12,7 +12,7 @@
 - Resuelve dinámicamente el `platform_id` numérico real (`resolvePlatformId()`) consultando y cacheando `GET /platforms/{slug}` (evitando IDs hardcodeados al enviar contacto o suscripciones a newsletter).
 - Implementa validación condicional `ETag` / `If-None-Match` con soporte `HTTP 304 Not Modified` y caché cliente SWR (memoria + `sessionStorage`, TTL 60s).
 - Durante el proceso de compilación SSR/SSG (`import.meta.server`), mantiene caché en memoria (`serverProcessGetCache`, TTL 5 min), deduplica peticiones GET concurrentes (`inflightGetRequests`) y reintenta automáticamente ante `HTTP 429` respetando la cabecera `Retry-After` para no saturar el límite de `300 req/min` de la API V2.
-- Aplica fallback multi-tenant transparente para `news`: si `/platforms/news/...` responde `404` o vacío, consulta `/platforms/laguialinux/...` filtrando por `type=news`.
+- Desacopla el modo visual del portal (`platformSlug`: `laguialinux` o `news`) del slug de plataforma en la API V2 (`apiPlatformSlug`, por defecto `laguialinux`): en `news.laguialinux.com` consulta directamente `/platforms/laguialinux/...` e inyecta automáticamente `type=news` en `getContents()`, logrando **0 peticiones `404` a `/platforms/news/*`** en producción, SSG y cron (conservando fallback automático solo si `apiPlatformSlug` se configura explícitamente a `news`).
 - Normaliza cualquier fallo HTTP o de red en instancias tipadas `ApiError`.
 - Preserva de forma resiliente los payloads prerenderizados/hidratados (`nuxtApp.payload.data`, `nuxtApp.static.data` desde `_payload.json` y almacén de instantáneas `WeakMap` frente a `purgeCachedData`) mediante [`utils/asyncDataFallback.ts`](../../utils/asyncDataFallback.ts) (`waitForHydrationComplete`, `rememberPreservedAsyncData`, `resolveAsyncDataErrorFallback`) cuando la revalidación en cliente (`onMounted -> refresh()`) sufre errores transitorios de red, CORS (`status === 0`), `429` o `5xx` (`status !== 404`), limpiando el recurso y emitiendo `404` exclusivamente cuando la API confirma `HTTP 404`.
 
@@ -88,7 +88,8 @@ export interface ApiPaginatedResponse<T> extends ApiResponse<T[]> {
 ## 6. Configuración
 
 - `NUXT_PUBLIC_API_BASE_URL` (`http://localhost:8000/api/v2` en desarrollo; `https://api.raupulus.dev/api/v2` en producción).
-- `NUXT_PUBLIC_PLATFORM_SLUG` (`laguialinux` o `news`).
+- `NUXT_PUBLIC_PLATFORM_SLUG` (`laguialinux` o `news`, modo visual del portal).
+- `NUXT_PUBLIC_API_PLATFORM_SLUG` (`laguialinux` por defecto en ambos portales; slug consultado en `/platforms/{slug}`).
 
 ---
 

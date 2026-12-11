@@ -55,8 +55,8 @@ const props = withDefaults(defineProps<Props>(), {
 const config = useRuntimeConfig()
 const route = useRoute()
 
-// Detección de entorno y consentimiento de cookies
-const isProd = process.env.NODE_ENV === 'production'
+// Detección de entorno y consentimiento de cookies (determinista entre SSR y cliente)
+const isProd = !import.meta.dev
 const hasAdBlocker = ref(false)
 const adsenseConsentAllowed = ref(true)
 const COOKIE_CONSENT_KEY = 'lgl_cookie_consent'

@@ -68,14 +68,18 @@ export default defineEventHandler(async (event) => {
   const apiBaseUrl = (
     (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
   ).replace(/\/+$/, '')
+  const apiPlatformSlug =
+    ((config.public?.apiPlatformSlug as string) || 'laguialinux').trim() || 'laguialinux'
+  const canFallbackNews = isNews && apiPlatformSlug === 'news'
+  const typeParam = isNews && apiPlatformSlug !== 'news' ? 'type=news&' : ''
 
   try {
     let apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
-      `${apiBaseUrl}/platforms/${platformSlug}/contents?per_page=100&sort=-published_at`,
+      `${apiBaseUrl}/platforms/${apiPlatformSlug}/contents?${typeParam}per_page=100&sort=-published_at`,
       { timeout: 5000 }
     ).catch(() => null)
 
-    if (isNews && (!Array.isArray(apiRes?.data) || apiRes.data.length === 0)) {
+    if (canFallbackNews && (!Array.isArray(apiRes?.data) || apiRes.data.length === 0)) {
       apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
         `${apiBaseUrl}/platforms/laguialinux/contents?type=news&per_page=100&sort=-published_at`,
         { timeout: 5000 }

@@ -39,6 +39,7 @@ Las plantillas canónicas de producción están versionadas en [`.env.example.pr
 NODE_ENV=production
 PATHNAME=www.laguialinux.com
 NUXT_PUBLIC_PLATFORM_SLUG=laguialinux
+NUXT_PUBLIC_API_PLATFORM_SLUG=laguialinux
 NUXT_PUBLIC_PLATFORM_DOMAIN=laguialinux.com
 NUXT_PUBLIC_PLATFORM_NAME="La Guía Linux"
 NUXT_PUBLIC_PLATFORM_TAGLINE="Portal de Guías, Tutoriales y Referencia Técnica de GNU/Linux"
@@ -56,6 +57,7 @@ NUXT_PUBLIC_ADSENSE_CLIENT_ID=""
 NODE_ENV=production
 PATHNAME=www.news.laguialinux.com
 NUXT_PUBLIC_PLATFORM_SLUG=news
+NUXT_PUBLIC_API_PLATFORM_SLUG=laguialinux
 NUXT_PUBLIC_PLATFORM_DOMAIN=news.laguialinux.com
 NUXT_PUBLIC_PLATFORM_NAME="Noticias La Guía Linux"
 NUXT_PUBLIC_PLATFORM_TAGLINE="Actualidad, Distribuciones, Ciberseguridad y Open Source"

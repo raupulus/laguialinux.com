@@ -28,6 +28,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 MODE="${1:---fast}"
 API_BASE_URL="${NUXT_PUBLIC_API_BASE_URL:-${API_BASE_URL:-https://api.raupulus.dev/api/v2}}"
+API_PLATFORM_SLUG="${NUXT_PUBLIC_API_PLATFORM_SLUG:-laguialinux}"
 DEPLOY_BASE="${DEPLOY_BASE:-/var/www}"
 GUIDES_PATHNAME="${GUIDES_PATHNAME:-www.laguialinux.com}"
 NEWS_PATHNAME="${NEWS_PATHNAME:-www.news.laguialinux.com}"
@@ -59,6 +60,7 @@ run_fast_sync() {
         node "${SCRIPT_DIR}/refresh_static_feeds.mjs" \
             --dir "${guides_dir}" \
             --platform "laguialinux" \
+            --api-platform "${API_PLATFORM_SLUG}" \
             --domain "laguialinux.com" \
             --api "${API_BASE_URL}" \
             --no-kernel
@@ -70,6 +72,7 @@ run_fast_sync() {
         node "${SCRIPT_DIR}/refresh_static_feeds.mjs" \
             --dir "${news_dir}" \
             --platform "news" \
+            --api-platform "${API_PLATFORM_SLUG}" \
             --domain "news.laguialinux.com" \
             --api "${API_BASE_URL}"
     else
@@ -95,6 +98,7 @@ build_and_switch_portal() {
     NODE_ENV=production \
     PATHNAME="${pathname}" \
     NUXT_PUBLIC_PLATFORM_SLUG="${slug}" \
+    NUXT_PUBLIC_API_PLATFORM_SLUG="${API_PLATFORM_SLUG}" \
     NUXT_PUBLIC_PLATFORM_DOMAIN="${domain}" \
     NUXT_PUBLIC_PLATFORM_NAME="${name}" \
     NUXT_PUBLIC_PLATFORM_TAGLINE="${tagline}" \

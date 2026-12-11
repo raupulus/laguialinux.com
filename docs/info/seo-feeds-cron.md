@@ -53,7 +53,7 @@ export interface SeoEngineOptions {
 ## 3. Flujos principales
 
 1. **Prerenderizado Estático (`pnpm generate`)**:
-   - `nuxt.config.ts` consulta en su hook `prerender:routes` el árbol real de categorías y contenidos de la API V2 para la plataforma activa (`laguialinux` o `news`), registrando todas las categorías raíz, sus feeds `/{category}/feed.xml` y las rutas de detalle propias del dominio.
+   - `nuxt.config.ts` consulta en su hook `prerender:routes` el árbol real de categorías y contenidos de la API V2 usando `NUXT_PUBLIC_API_PLATFORM_SLUG` (`laguialinux` por defecto, con `type=news` cuando `NUXT_PUBLIC_PLATFORM_SLUG=news`), registrando todas las categorías raíz, sus feeds `/{category}/feed.xml` y las rutas de detalle propias del dominio sin disparar peticiones `404` a `/platforms/news/*`.
    - Nitro genera `robots.txt`, `sitemap.xml`, `feed.xml`, `{category}/feed.xml`, `kernel-releases.json` y el HTML estático con metadatos completos para crawlers.
 2. **Navegación Dinámica en Cliente (Nginx `try_files ... /200.html`)**:
    - Cuando se publica un nuevo contenido en `api.raupulus.dev` antes de que corra el cron nocturno, Nginx entrega `/200.html`, la SPA consulta en vivo la API V2 y `useSeoEngine` actualiza reactivamente el `<head>` en el navegador.
@@ -101,6 +101,7 @@ export interface SeoEngineOptions {
 | :--- | :--- | :--- |
 | `NUXT_PUBLIC_SEO_INDEXING` | `"true"` | Si es `"true"`, emite `index, follow` y `Allow: /` en `robots.txt`. Si es `"false"`, bloquea indexación en staging (`noindex, nofollow` y `Disallow: /`). |
 | `NUXT_PUBLIC_PLATFORM_DOMAIN` | `"laguialinux.com"` | Dominio base utilizado para URLs canónicas, `og:url`, `sitemap.xml` y `feed.xml`. |
+| `NUXT_PUBLIC_API_PLATFORM_SLUG` | `"laguialinux"` | Slug de plataforma consultado en `/platforms/{slug}` de la API V2 tanto en SSG como en `refresh_static_feeds.mjs` (`--api-platform`). |
 | `NUXT_PUBLIC_API_BASE_URL` | `"http://localhost:8000/api/v2"` | Endpoint de la API V2 consultado durante `pnpm generate` y por `refresh_static_feeds.mjs`. |
 
 ---

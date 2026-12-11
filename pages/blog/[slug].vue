@@ -217,6 +217,7 @@ const formattedDate = computed(() => {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      timeZone: 'Europe/Madrid',
     })
   } catch {
     return post.value.published_at

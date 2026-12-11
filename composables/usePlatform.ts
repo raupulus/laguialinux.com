@@ -10,9 +10,12 @@ export const usePlatform = () => {
   const platform = computed<PlatformConfig>(() => {
     const rawIndexing = config.public.seoIndexing
     const seoIndexing = rawIndexing !== false && String(rawIndexing) !== 'false' && String(rawIndexing) !== '0'
+    const apiPlatformSlug =
+      ((config.public.apiPlatformSlug as string) || 'laguialinux').trim() || 'laguialinux'
 
     return {
       slug: config.public.platformSlug as string,
+      apiPlatformSlug,
       domain: config.public.platformDomain as string,
       name: config.public.platformName as string,
       tagline: config.public.platformTagline as string,

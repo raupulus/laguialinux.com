@@ -59,17 +59,21 @@ export default defineEventHandler(async (event) => {
   const apiBaseUrl = (
     (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
   ).replace(/\/+$/, '')
+  const apiPlatformSlug =
+    ((config.public?.apiPlatformSlug as string) || 'laguialinux').trim() || 'laguialinux'
+  const canFallbackNews = isNews && apiPlatformSlug === 'news'
+  const typeParam = isNews && apiPlatformSlug !== 'news' ? 'type=news&' : ''
 
   // 1. Validar categoría contra el árbol real de la API V2 (raíz o subcategoría)
   let categoriesTree: any[] = []
   const catsRes = await $fetch<{ success?: boolean; data?: any[] }>(
-    `${apiBaseUrl}/platforms/${platformSlug}/categories`,
+    `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`,
     { timeout: 5000 }
   ).catch(() => null)
 
   if (Array.isArray(catsRes?.data) && catsRes.data.length > 0) {
     categoriesTree = catsRes.data
-  } else if (isNews) {
+  } else if (canFallbackNews) {
     const fallbackCats = await $fetch<{ success?: boolean; data?: any[] }>(
       `${apiBaseUrl}/platforms/laguialinux/categories`,
       { timeout: 5000 }
@@ -124,11 +128,11 @@ export default defineEventHandler(async (event) => {
 
   try {
     let apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
-      `${apiBaseUrl}/platforms/${platformSlug}/contents?category=${encodeURIComponent(categorySlug)}&per_page=100&sort=-published_at`,
+      `${apiBaseUrl}/platforms/${apiPlatformSlug}/contents?${typeParam}category=${encodeURIComponent(categorySlug)}&per_page=100&sort=-published_at`,
       { timeout: 5000 }
     ).catch(() => null)
 
-    if (isNews && (!Array.isArray(apiRes?.data) || apiRes.data.length === 0)) {
+    if (canFallbackNews && (!Array.isArray(apiRes?.data) || apiRes.data.length === 0)) {
       apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
         `${apiBaseUrl}/platforms/laguialinux/contents?type=news&category=${encodeURIComponent(categorySlug)}&per_page=100&sort=-published_at`,
         { timeout: 5000 }

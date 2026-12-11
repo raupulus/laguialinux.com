@@ -2,6 +2,7 @@
 
 export interface PlatformConfig {
   slug: string
+  apiPlatformSlug: string
   domain: string
   name: string
   tagline: string

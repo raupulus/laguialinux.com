@@ -172,6 +172,7 @@ const getPostDate = (isoStr?: string | null) => {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
+      timeZone: 'Europe/Madrid',
     })
   } catch {
     return isoStr

@@ -145,6 +145,13 @@ export default defineEventHandler(async (event) => {
   const apiBaseUrl = (
     (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
   ).replace(/\/+$/, '')
+  const apiPlatformSlug =
+    ((config.public?.apiPlatformSlug as string) || 'laguialinux').trim() || 'laguialinux'
+  const canFallbackNews = isNews && apiPlatformSlug === 'news'
+  const contentsEndpoint =
+    isNews && apiPlatformSlug !== 'news'
+      ? `/platforms/${apiPlatformSlug}/contents?type=news`
+      : `/platforms/${apiPlatformSlug}/contents`
 
   let apiContents: any[] = []
   let apiCategories: any[] = []
@@ -152,13 +159,13 @@ export default defineEventHandler(async (event) => {
 
   try {
     const [contentsList, categoriesRes, tagsRes] = await Promise.all([
-      fetchAllContents(apiBaseUrl, `/platforms/${platformSlug}/contents`),
+      fetchAllContents(apiBaseUrl, contentsEndpoint),
       $fetch<{ success?: boolean; data?: any[] }>(
-        `${apiBaseUrl}/platforms/${platformSlug}/categories`,
+        `${apiBaseUrl}/platforms/${apiPlatformSlug}/categories`,
         { timeout: 5000 }
       ).catch(() => null),
       $fetch<{ success?: boolean; data?: any[] }>(
-        `${apiBaseUrl}/platforms/${platformSlug}/tags`,
+        `${apiBaseUrl}/platforms/${apiPlatformSlug}/tags`,
         { timeout: 5000 }
       ).catch(() => null),
     ])
@@ -171,13 +178,13 @@ export default defineEventHandler(async (event) => {
       apiTags = tagsRes.data
     }
 
-    if (isNews && apiContents.length === 0) {
+    if (canFallbackNews && apiContents.length === 0) {
       apiContents = await fetchAllContents(
         apiBaseUrl,
         '/platforms/laguialinux/contents?type=news'
       )
     }
-    if (isNews && apiCategories.length === 0) {
+    if (canFallbackNews && apiCategories.length === 0) {
       const fallbackCats = await $fetch<{ success?: boolean; data?: any[] }>(
         `${apiBaseUrl}/platforms/laguialinux/categories`,
         { timeout: 5000 }
@@ -186,7 +193,7 @@ export default defineEventHandler(async (event) => {
         apiCategories = fallbackCats.data
       }
     }
-    if (isNews && apiTags.length === 0 && apiContents.length > 0) {
+    if (canFallbackNews && apiTags.length === 0 && apiContents.length > 0) {
       const fallbackTags = await $fetch<{ success?: boolean; data?: any[] }>(
         `${apiBaseUrl}/platforms/laguialinux/tags`,
         { timeout: 5000 }

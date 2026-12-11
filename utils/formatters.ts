@@ -1,23 +1,36 @@
 /**
- * Utilidades de formato para fechas y textos
+ * Utilidades de formato deterministas para fechas y textos (seguras para SSR/hidratación)
  */
-export const formatDate = (dateStr: string): string => {
+export const DEFAULT_DISPLAY_TIMEZONE = 'Europe/Madrid'
+
+export const formatDate = (dateStr?: string | null): string => {
   if (!dateStr) return ''
   const date = new Date(dateStr)
-  if (Number.isNaN(date.getTime())) return dateStr
+  if (Number.isNaN(date.getTime())) return String(dateStr)
   return new Intl.DateTimeFormat('es-ES', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+    timeZone: DEFAULT_DISPLAY_TIMEZONE,
   }).format(date)
 }
 
-export const formatRelativeDate = (dateStr?: string | null): string => {
+export const formatYear = (dateStr?: string | null): string => {
+  if (!dateStr) return ''
+  const date = new Date(dateStr)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('es-ES', {
+    year: 'numeric',
+    timeZone: DEFAULT_DISPLAY_TIMEZONE,
+  }).format(date)
+}
+
+export const formatRelativeDate = (dateStr?: string | null, nowMs: number = Date.now()): string => {
   if (!dateStr) return 'Reciente'
   const date = new Date(dateStr)
   if (Number.isNaN(date.getTime())) return String(dateStr)
 
-  const diffMs = Date.now() - date.getTime()
+  const diffMs = nowMs - date.getTime()
   const diffMinutes = Math.floor(diffMs / 60_000)
 
   if (diffMinutes < 1) return 'Hace un momento'

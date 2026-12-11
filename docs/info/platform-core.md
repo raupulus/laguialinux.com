@@ -10,6 +10,7 @@
 ### Qué hace
 - Extrae y computa de forma reactiva la configuración de la plataforma activa a partir de `useRuntimeConfig().public`.
 - Provee los flags computados `isGuides` y `isNews` para bifurcar plantillas, canónicas y acentos visuales entre `laguialinux.com` y `news.laguialinux.com`.
+- Desacopla el modo visual del portal (`slug`: `laguialinux` o `news`) del slug de plataforma consultado en la API V2 (`apiPlatformSlug`, por defecto `laguialinux`), evitando peticiones `404` a `/platforms/news/*` cuando toda la taxonomía y noticias residen bajo `laguialinux` (`type=news`).
 - Expone el flag `seoIndexing` (`NUXT_PUBLIC_SEO_INDEXING`) que gobierna si el despliegue permite indexación por motores de búsqueda (`true` en producción, `false` en staging).
 - Centraliza los flags de características por portal (`tools`, `cveAlerts`, `kernelWatcher`).
 
@@ -26,6 +27,7 @@ Definido en [`types/platform.ts`](../../types/platform.ts):
 ```typescript
 export interface PlatformConfig {
   slug: string
+  apiPlatformSlug: string
   domain: string
   name: string
   tagline: string
@@ -74,7 +76,8 @@ export interface PlatformConfig {
 
 | Variable de Entorno | Valor por Defecto | Efecto y Propósito |
 | :--- | :--- | :--- |
-| `NUXT_PUBLIC_PLATFORM_SLUG` | `"laguialinux"` | Identificador de plataforma para la API V2 (`laguialinux` o `news`). |
+| `NUXT_PUBLIC_PLATFORM_SLUG` | `"laguialinux"` | Modo visual y dominio del portal (`laguialinux` o `news`). |
+| `NUXT_PUBLIC_API_PLATFORM_SLUG` | `"laguialinux"` | Slug real de plataforma consultado en `/platforms/{slug}` de la API V2 (en ambos portales es `laguialinux`; el portal `news` filtra automáticamente con `type=news`). |
 | `NUXT_PUBLIC_PLATFORM_DOMAIN` | `"laguialinux.com"` | Dominio público canónico del despliegue. |
 | `NUXT_PUBLIC_PLATFORM_NAME` | `"La Guía Linux"` | Nombre visible en cabeceras, pie y metadatos SEO. |
 | `NUXT_PUBLIC_PLATFORM_TAGLINE` | `"Portal de Guías..."` | Eslogan y descripción base del portal. |

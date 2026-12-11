@@ -26,7 +26,7 @@ El mismo repositorio se compila (`pnpm generate`) y despliega **dos veces** de f
 | :--- | :--- | :--- |
 | **`laguialinux.es`** | **Punto de entrada legado.** VirtualHost Nginx dedicado exclusivamente a emitir redirecciones HTTP 301 permanentes hacia `laguialinux.com` y `news.laguialinux.com`. Ni este frontend ni la API reciben tráfico directo de este dominio. | Capa Nginx externa (`301 Permanent`) |
 | **`laguialinux.com`** | **Portal principal (Guías, Blog y Herramientas):** Guías técnicas paso a paso, manuales de comandos, calculadoras interactivas para sysadmins y blog técnico. Consume la API REST V2 bajo la plataforma `laguialinux` (`id: 2`). | `.env.example` / `.env.example.production` + [`deploy/nginx/laguialinux.com.conf`](deploy/nginx/laguialinux.com.conf) |
-| **`news.laguialinux.com`** | **Portal de Noticias:** Actualidad sobre GNU/Linux, distribuciones, ciberseguridad, hardware, `KernelWatcherWidget` y `CveAlertBanner` (alertas reales < 72h). Consume la API REST V2 bajo la plataforma `news` (`id: 5`). | `.env.news.example` / `.env.news.example.production` + [`deploy/nginx/news.laguialinux.com.conf`](deploy/nginx/news.laguialinux.com.conf) |
+| **`news.laguialinux.com`** | **Portal de Noticias:** Actualidad sobre GNU/Linux, distribuciones, ciberseguridad, hardware, `KernelWatcherWidget` y `CveAlertBanner` (alertas reales < 72h). Opera en modo visual `news` (`NUXT_PUBLIC_PLATFORM_SLUG=news`) y consume directamente la plataforma `laguialinux` en la API REST V2 (`NUXT_PUBLIC_API_PLATFORM_SLUG=laguialinux`) filtrada por `type=news`, sin emitir peticiones 404 a `/platforms/news/*`. | `.env.news.example` / `.env.news.example.production` + [`deploy/nginx/news.laguialinux.com.conf`](deploy/nginx/news.laguialinux.com.conf) |
 
 ---
 
@@ -50,7 +50,8 @@ El mismo repositorio se compila (`pnpm generate`) y despliega **dos veces** de f
    - **Pinia** (`@pinia/nuxt`, `pinia@4.0.3`) para estado global de navegación (`stores/navigation.ts`: mega-menú con recuento real de categorías desde API, modal de búsqueda `Cmd+K` y drawer móvil).
 6. **Arquitectura Multi-Tenant Unificada**:
    - Una única base de código parametrizada al 100% mediante variables de entorno:
-     - `NUXT_PUBLIC_PLATFORM_SLUG`: `laguialinux` o `news`.
+     - `NUXT_PUBLIC_PLATFORM_SLUG`: `laguialinux` o `news` (modo visual, tema, dominio y tipo de contenido del portal).
+     - `NUXT_PUBLIC_API_PLATFORM_SLUG`: `laguialinux` por defecto en ambos portales (slug consultado en `/platforms/{slug}` de la API V2; desacopla el modo visual `news` de la tabla `platforms` del backend para evitar 404 innecesarios).
      - `NUXT_PUBLIC_PLATFORM_DOMAIN`: `laguialinux.com` o `news.laguialinux.com`.
      - `NUXT_PUBLIC_API_BASE_URL`: `http://localhost:8000/api/v2` (desarrollo) o `https://api.raupulus.dev/api/v2` (producción).
      - `NUXT_PUBLIC_THEME_ACCENT`: `emerald` o `orange`.

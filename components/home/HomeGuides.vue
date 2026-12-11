@@ -16,6 +16,7 @@ const { platform } = usePlatform()
 const api = useApiClient()
 
 const heroQuery = ref('')
+const isHydrated = ref(false)
 
 const handleHeroSearch = () => {
   const q = heroQuery.value.trim()
@@ -76,18 +77,7 @@ const {
         const res = await api.getContents({ type: 'news', per_page: 6, sort: '-published_at' })
         if (Array.isArray(res?.data) && res.data.length > 0) return res.data
       } catch {
-        // Intentar plataforma dedicada 'news' si el backend las separa
-      }
-      try {
-        const resNewsPlatform = await api.getContents(
-          { per_page: 6, sort: '-published_at' },
-          { platformSlug: 'news' }
-        )
-        if (Array.isArray(resNewsPlatform?.data) && resNewsPlatform.data.length > 0) {
-          return resNewsPlatform.data
-        }
-      } catch {
-        // Fallback abajo
+        // Sin noticias disponibles en la API en este momento
       }
       return []
     }
@@ -156,9 +146,10 @@ const getCardBadge = (item: any, fallback: string): string => {
 }
 
 const getCardMetaLine = (item: any, useExactDate = false): string => {
-  const dateLabel = useExactDate
-    ? (formatDate(item?.published_at) || 'Reciente')
-    : formatRelativeDate(item?.published_at)
+  const dateLabel =
+    useExactDate || !isHydrated.value
+      ? (formatDate(item?.published_at) || 'Reciente')
+      : formatRelativeDate(item?.published_at)
   const readTime = estimateReadingLabel(item)
   return `${dateLabel} · ${readTime}`
 }
@@ -266,6 +257,7 @@ watch(
 let isHomeUnmounted = false
 
 onMounted(async () => {
+  isHydrated.value = true
   await initSwipers()
   await waitForHydrationComplete(nuxtApp)
   if (isHomeUnmounted) return
