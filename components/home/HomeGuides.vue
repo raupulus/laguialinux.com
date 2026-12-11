@@ -4,7 +4,11 @@ import Swiper from 'swiper'
 import { Pagination, Navigation } from 'swiper/modules'
 import type { ContentResource } from '~/types'
 import { estimateReadingLabel, resolveContentHref } from '~/utils/contentRouting'
-import { waitForHydrationComplete } from '~/utils/asyncDataFallback'
+import {
+  getPreservedAsyncData,
+  rememberPreservedAsyncData,
+  waitForHydrationComplete,
+} from '~/utils/asyncDataFallback'
 import { formatDate, formatRelativeDate } from '~/utils/formatters'
 
 const nuxtApp = useNuxtApp()
@@ -23,22 +27,40 @@ const handleHeroSearch = () => {
 // =============================================================================
 // Carga dinámica desde API V2 (con refresco en cliente para despliegue estático)
 // =============================================================================
-const homeFeedCache = useState<{
+interface GuidesHomePayload {
   guides: ContentResource[]
   news: ContentResource[]
   blog: ContentResource[]
-}>(`home-guides-cache-${platform.value.slug}`, () => ({
+}
+
+const homeFeedKey = `home-guides-feed-${platform.value.slug}`
+
+const homeFeedCache = useState<GuidesHomePayload>(`home-guides-cache-${platform.value.slug}`, () => ({
   guides: [],
   news: [],
   blog: [],
 }))
 
+const hasAnyGuidesHomeData = (candidate: GuidesHomePayload | null | undefined): boolean => {
+  if (!candidate || typeof candidate !== 'object') return false
+  return (
+    (Array.isArray(candidate.guides) && candidate.guides.length > 0) ||
+    (Array.isArray(candidate.news) && candidate.news.length > 0) ||
+    (Array.isArray(candidate.blog) && candidate.blog.length > 0)
+  )
+}
+
 const {
   data: homeFeedData,
   refresh: refreshHomeFeed,
-} = await useAsyncData(
-  `home-guides-feed-${platform.value.slug}`,
+} = await useAsyncData<GuidesHomePayload>(
+  homeFeedKey,
   async () => {
+    const prev = getPreservedAsyncData<GuidesHomePayload>(nuxtApp, homeFeedKey, hasAnyGuidesHomeData)
+    const fallbackGuides = (prev?.guides?.length ? prev.guides : homeFeedCache.value.guides) || []
+    const fallbackNews = (prev?.news?.length ? prev.news : homeFeedCache.value.news) || []
+    const fallbackBlog = (prev?.blog?.length ? prev.blog : homeFeedCache.value.blog) || []
+
     const fetchGuides = async (): Promise<ContentResource[]> => {
       try {
         const res = await api.getContents({ type: 'guide', per_page: 6, sort: '-published_at' })
@@ -81,15 +103,23 @@ const {
     }
 
     const [guides, news, blog] = await Promise.all([fetchGuides(), fetchNews(), fetchBlog()])
-    const merged = {
-      guides: guides.length > 0 ? guides : homeFeedCache.value.guides,
-      news: news.length > 0 ? news : homeFeedCache.value.news,
-      blog: blog.length > 0 ? blog : homeFeedCache.value.blog,
+    const merged: GuidesHomePayload = {
+      guides: guides.length > 0 ? guides : fallbackGuides,
+      news: news.length > 0 ? news : fallbackNews,
+      blog: blog.length > 0 ? blog : fallbackBlog,
     }
-    homeFeedCache.value = merged
+    if (hasAnyGuidesHomeData(merged)) {
+      homeFeedCache.value = merged
+      rememberPreservedAsyncData(nuxtApp, homeFeedKey, merged, hasAnyGuidesHomeData)
+    }
     return merged
   }
 )
+
+if (hasAnyGuidesHomeData(homeFeedData.value)) {
+  homeFeedCache.value = homeFeedData.value!
+  rememberPreservedAsyncData(nuxtApp, homeFeedKey, homeFeedData.value, hasAnyGuidesHomeData)
+}
 
 const latestGuides = computed<ContentResource[]>(() => {
   const remote = homeFeedData.value?.guides

@@ -2,7 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { CategoryResource, ContentResource } from '~/types'
 import { estimateReadingLabel, extractContentTags, resolveContentKind } from '~/utils/contentRouting'
-import { waitForHydrationComplete } from '~/utils/asyncDataFallback'
+import {
+  getPreservedAsyncData,
+  rememberPreservedAsyncData,
+  waitForHydrationComplete,
+} from '~/utils/asyncDataFallback'
 import { formatDate, formatRelativeDate } from '~/utils/formatters'
 
 const nuxtApp = useNuxtApp()
@@ -18,22 +22,40 @@ const newsletterFeedback = ref('')
 // =============================================================================
 // Carga dinámica de noticias, tendencias y categorías desde API V2
 // =============================================================================
-const newsHomeCache = useState<{
+interface NewsHomePayload {
   items: ContentResource[]
   highlights: any
   categories: CategoryResource[]
-}>(`home-news-cache-${platform.value.slug}`, () => ({
+}
+
+const homeFeedKey = `home-news-feed-${platform.value.slug}`
+
+const newsHomeCache = useState<NewsHomePayload>(`home-news-cache-${platform.value.slug}`, () => ({
   items: [],
   highlights: null,
   categories: [],
 }))
 
+const hasAnyNewsHomeData = (candidate: NewsHomePayload | null | undefined): boolean => {
+  if (!candidate || typeof candidate !== 'object') return false
+  return (
+    (Array.isArray(candidate.items) && candidate.items.length > 0) ||
+    Boolean(candidate.highlights) ||
+    (Array.isArray(candidate.categories) && candidate.categories.length > 0)
+  )
+}
+
 const {
   data: newsHomeData,
   refresh: refreshNewsHome,
-} = await useAsyncData(
-  `home-news-feed-${platform.value.slug}`,
+} = await useAsyncData<NewsHomePayload>(
+  homeFeedKey,
   async () => {
+    const prev = getPreservedAsyncData<NewsHomePayload>(nuxtApp, homeFeedKey, hasAnyNewsHomeData)
+    const fallbackItems = (prev?.items?.length ? prev.items : newsHomeCache.value.items) || []
+    const fallbackHighlights = prev?.highlights || newsHomeCache.value.highlights || null
+    const fallbackCategories = (prev?.categories?.length ? prev.categories : newsHomeCache.value.categories) || []
+
     const fetchNewsList = async (): Promise<ContentResource[]> => {
       try {
         const res = await api.getContents({ type: 'news', per_page: 12, sort: '-published_at' })
@@ -69,15 +91,26 @@ const {
       fetchCategories(),
     ])
 
-    const merged = {
-      items: items.length > 0 ? items : newsHomeCache.value.items,
-      highlights: highlights || newsHomeCache.value.highlights,
-      categories: categories.length > 0 ? categories : newsHomeCache.value.categories,
+    const merged: NewsHomePayload = {
+      items: items.length > 0 ? items : fallbackItems,
+      highlights: highlights || fallbackHighlights,
+      categories: categories.length > 0 ? categories : fallbackCategories,
     }
-    newsHomeCache.value = merged
+    if (hasAnyNewsHomeData(merged)) {
+      newsHomeCache.value = merged
+      rememberPreservedAsyncData(nuxtApp, homeFeedKey, merged, hasAnyNewsHomeData)
+    }
     return merged
   }
 )
+
+// Al navegar vía SPA hacia `/` desde otra ruta (ej. `/noticia/[slug]`), Nuxt hidrata
+// `newsHomeData` directamente desde `/_payload.json` sin ejecutar el handler ni poblar `useState`.
+// Registramos esa instantánea inmediatamente antes de que `onMounted` dispare `refreshNewsHome()`.
+if (hasAnyNewsHomeData(newsHomeData.value)) {
+  newsHomeCache.value = newsHomeData.value!
+  rememberPreservedAsyncData(nuxtApp, homeFeedKey, newsHomeData.value, hasAnyNewsHomeData)
+}
 
 let isNewsHomeUnmounted = false
 

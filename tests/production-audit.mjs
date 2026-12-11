@@ -432,6 +432,27 @@ async function runSuite1CodebaseHygiene() {
     'Resiliencia SSG en cliente: las 8 vistas dinámicas preservan datos hidratados ante errores transitorios (status !== 404)',
     missingHydrationFallbackPages.join(', ')
   )
+
+  const requiredHomeHydrationComponents = [
+    'components/home/HomeGuides.vue',
+    'components/home/HomeNews.vue',
+  ]
+  const missingHomeHydration = []
+  for (const relComp of requiredHomeHydrationComponents) {
+    const compContent = fs.readFileSync(path.join(ROOT, relComp), 'utf8')
+    if (
+      !compContent.includes('getPreservedAsyncData') ||
+      !compContent.includes('rememberPreservedAsyncData') ||
+      !compContent.includes('waitForHydrationComplete')
+    ) {
+      missingHomeHydration.push(relComp)
+    }
+  }
+  check(
+    missingHomeHydration.length === 0,
+    'Resiliencia SPA en portadas: HomeGuides y HomeNews preservan /_payload.json al navegar desde rutas de detalle',
+    missingHomeHydration.join(', ')
+  )
 }
 
 async function runSuite2UnitTests() {
