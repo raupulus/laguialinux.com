@@ -12,7 +12,7 @@
  * 4. Soporte para entornos de prueba (`data-adtest="on"`).
  */
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 
 export type AdSlotType =
   | 'header-leaderboard'
@@ -55,9 +55,26 @@ const props = withDefaults(defineProps<Props>(), {
 const config = useRuntimeConfig()
 const route = useRoute()
 
-// Detección de entorno
+// Detección de entorno y consentimiento de cookies
 const isProd = process.env.NODE_ENV === 'production'
 const hasAdBlocker = ref(false)
+const adsenseConsentAllowed = ref(true)
+const COOKIE_CONSENT_KEY = 'lgl_cookie_consent'
+
+const syncCookieConsent = () => {
+  if (!import.meta.client) return
+  try {
+    const raw = localStorage.getItem(COOKIE_CONSENT_KEY)
+    if (!raw) {
+      adsenseConsentAllowed.value = true
+      return
+    }
+    const parsed = JSON.parse(raw)
+    adsenseConsentAllowed.value = parsed?.adsense !== false
+  } catch {
+    adsenseConsentAllowed.value = true
+  }
+}
 
 // Resolución de Client ID
 const computedAdClient = computed(() => {
@@ -74,10 +91,17 @@ const isAdTestActive = computed(() => {
 
 // Determinar si AdSense debe inicializarse realmente
 const shouldRenderAdSense = computed(() => {
-  if (props.disabled) return false
+  if (props.disabled || !adsenseConsentAllowed.value) return false
   if (!computedAdClient.value || !props.slotId) return false
   // Si estamos en producción o si se solicita explícitamente modo test
   return isProd || isAdTestActive.value
+})
+
+// En producción sin AdSense configurado (o con cookies rechazadas), ocultar limpiamente el contenedor
+// para no mostrar cajas de depuración a visitantes reales.
+const shouldShowContainer = computed(() => {
+  if (shouldRenderAdSense.value) return true
+  return !isProd || isAdTestActive.value
 })
 
 // Mapeo canónico de ranuras a clases de altura mínima (Anti-CLS) y dimensiones
@@ -152,24 +176,49 @@ const slotMetrics = computed(() => {
   }
 })
 
+const ensureAdSenseScriptLoaded = (clientId: string) => {
+  if (!import.meta.client || !clientId) return
+  const existing = document.querySelector('script[data-lgl-adsense="true"]')
+  if (existing) return
+  const script = document.createElement('script')
+  script.async = true
+  script.crossOrigin = 'anonymous'
+  script.dataset.lglAdsense = 'true'
+  script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`
+  script.onerror = () => {
+    hasAdBlocker.value = true
+  }
+  document.head.appendChild(script)
+}
+
 // Disparador protegido para el script externo de AdSense
 onMounted(() => {
-  if (import.meta.client && shouldRenderAdSense.value) {
+  if (!import.meta.client) return
+  syncCookieConsent()
+  window.addEventListener('lgl:cookie-consent-updated', syncCookieConsent)
+  if (shouldRenderAdSense.value) {
     try {
-      // Inyección controlada y segura de la petición en la cola adsbygoogle
+      ensureAdSenseScriptLoaded(computedAdClient.value)
       const win = window as any
       win.adsbygoogle = win.adsbygoogle || []
       win.adsbygoogle.push({})
-    } catch (err) {
+    } catch {
       // Degradar silenciosamente si uBlock Origin o Brave Shield bloquean la petición
       hasAdBlocker.value = true
     }
+  }
+})
+
+onUnmounted(() => {
+  if (import.meta.client) {
+    window.removeEventListener('lgl:cookie-consent-updated', syncCookieConsent)
   }
 })
 </script>
 
 <template>
   <aside
+    v-if="shouldShowContainer"
     class="lgl-ad-container w-full my-6 flex flex-col items-center justify-center transition-all overflow-hidden"
     :class="[
       slotMetrics.minHeightClass,

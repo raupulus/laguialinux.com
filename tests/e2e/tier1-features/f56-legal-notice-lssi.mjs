@@ -38,8 +38,8 @@ export default {
         expect(lssi.contactEmail).toBe('public@laguialinux.com');
         expect(lssi.authorEmail).toBe('public@raupulus.dev');
         const str = JSON.stringify(lssi);
-        const forbiddenDomain = ['@', 'gmail.com'].join('');
-        expect(str).not.toContain(forbiddenDomain);
+        const personalDomainPattern = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
+        expect(personalDomainPattern.test(str)).toBe(false);
       }
     },
     {

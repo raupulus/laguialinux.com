@@ -38,12 +38,16 @@ export default {
       }
     },
     {
-      name: 'F58.5: Strict Privacy: Zero occurrences of private email in privacy documentation',
+      name: 'F58.5: Strict Privacy: Zero occurrences of personal mail domains in privacy documentation',
       async run() {
         const privacy = LegalAndInstitutionalEngine.getPrivacyPolicyData();
         const jsonStr = JSON.stringify(privacy);
-        const forbiddenEmail = ['raupulus', 'gmail.com'].join('@');
-        expect(jsonStr).not.toContain(forbiddenEmail);
+        const allowedPublicEmails = new Set(['public@laguialinux.com', 'public@raupulus.dev']);
+        const extractedEmails = jsonStr.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+        for (const email of extractedEmails) {
+          expect(allowedPublicEmails.has(email.toLowerCase())).toBe(true);
+        }
+        expect(/@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i.test(jsonStr)).toBe(false);
       }
     }
   ]

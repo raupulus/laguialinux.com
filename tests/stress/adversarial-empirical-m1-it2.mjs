@@ -169,14 +169,14 @@ async function runEmpiricalHarness() {
     // =========================================================================
     console.log('\n--- VERIFYING PRIVACY & COMPLIANCE ---');
     {
-      const forbiddenEmail = 'raupulus' + '@' + 'gmail.com';
+      const personalMailRegex = /[a-zA-Z0-9._%+-]+@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\.[a-zA-Z]{2,}/i;
       const resGuias = await fetch(`${BASE_URL}/guias`);
       const bodyGuias = await resGuias.text();
       const resTag = await fetch(`${BASE_URL}/etiqueta/bash`);
       const bodyTag = await resTag.text();
 
-      record('Privacy: /guias does not leak forbidden private email', !bodyGuias.includes(forbiddenEmail));
-      record('Privacy: /etiqueta/bash does not leak forbidden private email', !bodyTag.includes(forbiddenEmail));
+      record('Privacy: /guias does not leak personal mail domain addresses', !personalMailRegex.test(bodyGuias));
+      record('Privacy: /etiqueta/bash does not leak personal mail domain addresses', !personalMailRegex.test(bodyTag));
     }
 
   } finally {

@@ -29,8 +29,8 @@ export default {
         expect(meta.officialPlatformEmail).toBe('public@laguialinux.com');
         expect(meta.authorEmail).toBe('public@raupulus.dev');
         const jsonStr = JSON.stringify(meta);
-        const forbiddenDomain = ['@', 'gmail.com'].join('');
-        expect(jsonStr).not.toContain(forbiddenDomain);
+        const personalDomainPattern = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
+        expect(personalDomainPattern.test(jsonStr)).toBe(false);
       }
     },
     {

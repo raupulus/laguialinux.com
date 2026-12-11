@@ -25,12 +25,12 @@ export default {
       }
     },
     {
-      name: 'F60.3: Strict Privacy: Zero occurrences of private email in timeline and about data',
+      name: 'F60.3: Strict Privacy: Zero occurrences of personal mail domains in timeline and about data',
       async run() {
         const events = LegalAndInstitutionalEngine.getTimelineEvents();
         const str = JSON.stringify(events);
-        const forbiddenEmail = ['raupulus', 'gmail.com'].join('@');
-        expect(str).not.toContain(forbiddenEmail);
+        const personalDomainPattern = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
+        expect(personalDomainPattern.test(str)).toBe(false);
       }
     },
     {

@@ -2,10 +2,13 @@
 set -euo pipefail
 
 ## ==============================================================================
-## Script de Despliegue Atómico SSG para GoCD en Servidor Odin (Apache2)
+## Script de Despliegue Atómico SSG para GoCD en Servidor Estático Nginx (Sin Node.js)
+## Desplegado independientemente para:
+##   1) laguialinux.com      (PATHNAME=www.laguialinux.com)
+##   2) news.laguialinux.com (PATHNAME=www.news.laguialinux.com)
 ## ==============================================================================
 
-DEPLOY_BASE="/var/www"
+DEPLOY_BASE="${DEPLOY_BASE:-/var/www}"
 RELEASES_DIR="$DEPLOY_BASE/releases"
 
 ## Cargar variables desde .env si no vienen en el entorno
@@ -47,12 +50,12 @@ if [[ "$CSS_COUNT" -eq 0 ]] || [[ "$JS_COUNT" -eq 0 ]]; then
     exit 1
 fi
 
-if [[ ! -f .output/public/sitemap.xml ]]; then
-    echo "❌ Error fatal: .output/public/sitemap.xml no existe." >&2
+if [[ ! -f .output/public/sitemap.xml ]] || [[ ! -f .output/public/feed.xml ]] || [[ ! -f .output/public/atom.xml ]]; then
+    echo "❌ Error fatal: Faltan artefactos XML (sitemap.xml, feed.xml o atom.xml) en .output/public." >&2
     exit 1
 fi
 
-echo "  ✓ Build válido: $JS_COUNT archivos JS, $CSS_COUNT archivos CSS, sitemap.xml y robots.txt presentes."
+echo "  ✓ Build válido: $JS_COUNT archivos JS, $CSS_COUNT archivos CSS, sitemap.xml, feed.xml, atom.xml y robots.txt presentes."
 
 ## 3. Preparación de directorios y copia física
 echo "📁 [3/5] Creando directorio de release y copiando archivos..."
@@ -71,7 +74,12 @@ chmod -R u=rwX,go=rX "$RELEASE_PATH"
 ## 4. Conmutación atómica del enlace simbólico
 echo "🔗 [4/5] Conmutando symlink de forma atómica a la nueva release..."
 ln -sfn "$RELEASE_PATH" "${SYMLINK_PATH}_tmp"
-mv -Tf "${SYMLINK_PATH}_tmp" "$SYMLINK_PATH"
+if mv -Tf "${SYMLINK_PATH}_tmp" "$SYMLINK_PATH" 2>/dev/null; then
+    :
+else
+    rm -f "$SYMLINK_PATH"
+    mv "${SYMLINK_PATH}_tmp" "$SYMLINK_PATH"
+fi
 
 ## 5. Smoke Tests en Disco Físico (Sin peticiones HTTP externas)
 ## NOTA: No se realizan peticiones curl a dominios públicos para evitar
@@ -111,14 +119,28 @@ else
     FAILED_TESTS=$((FAILED_TESTS + 1))
 fi
 
-# 5.2. Archivos raíz esenciales
+# 5.2. Archivos raíz esenciales (para Nginx estático con fallback SPA 200.html)
 check_file "$SYMLINK_PATH/index.html" "Página principal"
 check_content "$SYMLINK_PATH/index.html" "<!DOCTYPE html>" "DOCTYPE HTML5"
+check_file "$SYMLINK_PATH/200.html" "Shell SPA para rutas dinámicas nuevas en Nginx"
+check_file "$SYMLINK_PATH/404.html" "Página 404 estática"
 check_file "$SYMLINK_PATH/sitemap.xml" "Sitemap XML"
 check_content "$SYMLINK_PATH/sitemap.xml" "<urlset" "Estructura XML de Sitemap"
+check_file "$SYMLINK_PATH/feed.xml" "Canal maestro RSS 2.0"
+check_content "$SYMLINK_PATH/feed.xml" "<rss" "Estructura XML de Feed RSS"
+check_file "$SYMLINK_PATH/atom.xml" "Canal maestro Atom 1.0"
+check_content "$SYMLINK_PATH/atom.xml" "<feed" "Estructura XML de Feed Atom"
 check_file "$SYMLINK_PATH/robots.txt" "Robots.txt"
-check_file "$SYMLINK_PATH/404.html" "Página 404 estática"
-check_file "$SYMLINK_PATH/.htaccess" "Configuración Apache2"
+check_file "$SYMLINK_PATH/kernel-releases.json" "Snapshot estático de versiones del Kernel Linux"
+
+if [[ "${NUXT_PUBLIC_SEO_INDEXING:-true}" != "false" ]] && [[ "${NUXT_PUBLIC_SEO_INDEXING:-true}" != "0" ]]; then
+    if grep -qi 'content="noindex' "$SYMLINK_PATH/index.html"; then
+        echo "  [FALLO] index.html contiene directiva noindex teniendo NUXT_PUBLIC_SEO_INDEXING activo" >&2
+        FAILED_TESTS=$((FAILED_TESTS + 1))
+    else
+        echo "  [OK] index.html habilitado para indexación SEO en producción"
+    fi
+fi
 
 # 5.3. Existencia de bundles JavaScript y CSS en la ruta servida
 NUXT_JS_EXISTS=$(find "$SYMLINK_PATH/_nuxt" -name "*.js" 2>/dev/null | wc -l || echo 0)
@@ -161,7 +183,10 @@ else
     if [[ -n "$PREV_RELEASE" ]] && [[ -d "$PREV_RELEASE" ]]; then
         echo "⏪ Ejecutando rollback al release anterior: $PREV_RELEASE" >&2
         ln -sfn "$PREV_RELEASE" "${SYMLINK_PATH}_tmp"
-        mv -Tf "${SYMLINK_PATH}_tmp" "$SYMLINK_PATH"
+        if ! mv -Tf "${SYMLINK_PATH}_tmp" "$SYMLINK_PATH" 2>/dev/null; then
+            rm -f "$SYMLINK_PATH"
+            mv "${SYMLINK_PATH}_tmp" "$SYMLINK_PATH"
+        fi
         echo "✅ Rollback completado." >&2
     fi
     exit 1

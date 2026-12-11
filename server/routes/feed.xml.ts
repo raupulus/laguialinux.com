@@ -1,6 +1,5 @@
 // server/routes/feed.xml.ts
 import { defineEventHandler, setHeader } from 'h3'
-import { SAMPLE_GUIDES, SAMPLE_NEWS } from '~/utils/sampleContentsData'
 
 function escapeXml(unsafe: string): string {
   return unsafe.replace(/[<>&'"]/g, (c) => {
@@ -25,25 +24,38 @@ export default defineEventHandler(async (event) => {
 
   let platformSlug = (config.public?.platformSlug as string) || 'laguialinux'
   let isNews = platformSlug === 'news'
-  let domain = (config.public?.platformDomain as string) || (isNews ? 'news.laguialinux.com' : 'laguialinux.com')
+  let domain =
+    (config.public?.platformDomain as string) ||
+    (isNews ? 'news.laguialinux.com' : 'laguialinux.com')
 
   if (reqHost.startsWith('news.') || reqHost === 'news.laguialinux.com') {
     platformSlug = 'news'
     isNews = true
     domain = reqHost
-  } else if (reqHost === 'laguialinux.com' || (reqHost.includes('laguialinux') && !reqHost.includes('news'))) {
+  } else if (
+    reqHost === 'laguialinux.com' ||
+    (reqHost.includes('laguialinux') && !reqHost.includes('news'))
+  ) {
     platformSlug = 'laguialinux'
     isNews = false
     domain = reqHost
   }
 
-  const siteName = (config.public?.platformName as string) || (isNews ? 'News La Guía Linux' : 'La Guía Linux')
-  const siteDescription = (config.public?.platformTagline as string)
-    || (isNews
+  if (isNews && domain === 'laguialinux.com') {
+    domain = 'news.laguialinux.com'
+  } else if (!isNews && domain === 'news.laguialinux.com') {
+    domain = 'laguialinux.com'
+  }
+
+  const siteName =
+    (config.public?.platformName as string) ||
+    (isNews ? 'Noticias La Guía Linux' : 'La Guía Linux')
+  const siteDescription =
+    (config.public?.platformTagline as string) ||
+    (isNews
       ? 'Actualidad en vivo sobre el Kernel Linux, distribuciones, hardware y seguridad.'
       : 'Guías, tutoriales, chuletas y referencia técnica sobre sistemas GNU/Linux.')
 
-  // Fetch articles from API or robust fallback to sample contents
   let items: Array<{
     title: string
     slug: string
@@ -53,68 +65,63 @@ export default defineEventHandler(async (event) => {
     url: string
   }> = []
 
-  const apiBaseUrl = (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
+  const apiBaseUrl = (
+    (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
+  ).replace(/\/+$/, '')
 
   try {
-    let apiRes = await $fetch<{ success: boolean, data: any[] }>(
-      `${apiBaseUrl}/platforms/${platformSlug}/contents?per_page=20`,
-      { timeout: 2500 }
+    let apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
+      `${apiBaseUrl}/platforms/${platformSlug}/contents?per_page=100&sort=-published_at`,
+      { timeout: 5000 }
     ).catch(() => null)
 
-    if (isNews && (!apiRes?.success || !Array.isArray(apiRes.data) || apiRes.data.length === 0)) {
-      apiRes = await $fetch<{ success: boolean, data: any[] }>(
-        `${apiBaseUrl}/platforms/laguialinux/contents?type=news&per_page=20`,
-        { timeout: 2500 }
+    if (isNews && (!Array.isArray(apiRes?.data) || apiRes.data.length === 0)) {
+      apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
+        `${apiBaseUrl}/platforms/laguialinux/contents?type=news&per_page=100&sort=-published_at`,
+        { timeout: 5000 }
       ).catch(() => null)
     }
 
-    if (apiRes?.success && Array.isArray(apiRes.data)) {
-      items = apiRes.data.map(item => {
-        const typeSlug = item.type?.slug || ''
-        const prefix = (isNews || typeSlug === 'news') ? 'noticia' : (typeSlug === 'blog' ? 'blog' : 'guia')
-        return {
-          title: item.title,
-          slug: item.slug,
-          excerpt: item.excerpt || item.seo_description || '',
-          publishedAt: item.published_at || new Date().toISOString(),
-          category: item.taxonomies?.categories?.[0]?.name || (isNews ? 'Noticias' : 'Guías'),
-          url: `https://${domain}/${prefix}/${item.slug}`,
-        }
-      })
+    if (Array.isArray(apiRes?.data)) {
+      items = apiRes.data
+        .filter((item) => {
+          if (!item?.slug) return false
+          if (item.visibility && item.visibility.rss === false) return false
+          const typeSlug = String(item.type?.slug || (isNews ? 'news' : 'guide')).toLowerCase()
+          if (isNews && typeSlug !== 'news') return false
+          if (!isNews && typeSlug === 'news') return false
+          return true
+        })
+        .slice(0, 25)
+        .map((item) => {
+          const typeSlug = String(item.type?.slug || '').toLowerCase()
+          const prefix = isNews ? 'noticia' : typeSlug === 'blog' ? 'blog' : 'guia'
+          return {
+            title: item.title,
+            slug: item.slug,
+            excerpt: item.excerpt || item.seo_description || '',
+            publishedAt: item.published_at || new Date().toISOString(),
+            category:
+              item.taxonomies?.categories?.[0]?.name ||
+              item.type?.name ||
+              (isNews ? 'Noticias' : 'Guías'),
+            url: `https://${domain}/${prefix}/${item.slug}`,
+          }
+        })
     }
   } catch {
-    // API not reachable, proceed to local sample fallback
+    // Sin fallback estático falso: si no hay items aún, se emite un canal RSS válido vacío
   }
 
-  if (items.length === 0) {
-    if (isNews) {
-      items = SAMPLE_NEWS.map(n => ({
-        title: n.title,
-        slug: n.slug,
-        excerpt: n.excerpt,
-        publishedAt: n.published_at,
-        category: n.categoryName,
-        url: `https://${domain}/noticia/${n.slug}`,
-      }))
-    } else {
-      items = SAMPLE_GUIDES.map(g => ({
-        title: g.title,
-        slug: g.slug,
-        excerpt: g.excerpt || '',
-        publishedAt: g.published_at,
-        category: g.categoryName,
-        url: `https://${domain}/guia/${g.slug}`,
-      }))
-    }
-  }
+  const lastBuildDate =
+    items.length > 0
+      ? new Date(items[0].publishedAt).toUTCString()
+      : new Date().toUTCString()
 
-  const lastBuildDate = items.length > 0
-    ? new Date(items[0].publishedAt).toUTCString()
-    : new Date().toUTCString()
-
-  const xmlItems = items.map((item) => {
-    const pubDate = new Date(item.publishedAt).toUTCString()
-    return `    <item>
+  const xmlItems = items
+    .map((item) => {
+      const pubDate = new Date(item.publishedAt).toUTCString()
+      return `    <item>
       <title><![CDATA[${escapeCdata(item.title)}]]></title>
       <link>${escapeXml(item.url)}</link>
       <guid isPermaLink="true">${escapeXml(item.url)}</guid>
@@ -124,10 +131,11 @@ export default defineEventHandler(async (event) => {
       <description><![CDATA[${escapeCdata(item.excerpt)}]]></description>
       <content:encoded><![CDATA[${escapeCdata(item.excerpt)}]]></content:encoded>
     </item>`
-  }).join('\n')
+    })
+    .join('\n')
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" 
+<rss version="2.0"
      xmlns:atom="http://www.w3.org/2005/Atom"
      xmlns:dc="http://purl.org/dc/elements/1.1/"
      xmlns:content="http://purl.org/rss/1.0/modules/content/">
@@ -145,7 +153,7 @@ ${xmlItems}
 </rss>`
 
   setHeader(event, 'content-type', 'application/xml; charset=utf-8')
-  setHeader(event, 'cache-control', 'public, max-age=3600, s-maxage=3600')
+  setHeader(event, 'cache-control', 'public, max-age=1800, s-maxage=1800')
 
   return xml
 })

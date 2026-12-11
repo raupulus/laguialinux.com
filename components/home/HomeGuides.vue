@@ -3,9 +3,11 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import Swiper from 'swiper'
 import { Pagination, Navigation } from 'swiper/modules'
 import type { ContentResource } from '~/types'
-import { SAMPLE_BLOG_POSTS, SAMPLE_GUIDES, SAMPLE_NEWS } from '~/utils/sampleContentsData'
+import { estimateReadingLabel, resolveContentHref } from '~/utils/contentRouting'
+import { waitForHydrationComplete } from '~/utils/asyncDataFallback'
 import { formatDate, formatRelativeDate } from '~/utils/formatters'
 
+const nuxtApp = useNuxtApp()
 const { platform } = usePlatform()
 const api = useApiClient()
 
@@ -91,21 +93,22 @@ const {
 
 const latestGuides = computed<ContentResource[]>(() => {
   const remote = homeFeedData.value?.guides
-  if (Array.isArray(remote) && remote.length > 0) return remote
-  return SAMPLE_GUIDES.slice(0, 6) as unknown as ContentResource[]
+  return Array.isArray(remote) ? remote : []
 })
 
 const latestNews = computed<ContentResource[]>(() => {
   const remote = homeFeedData.value?.news
-  if (Array.isArray(remote) && remote.length > 0) return remote
-  return SAMPLE_NEWS.slice(0, 6) as unknown as ContentResource[]
+  return Array.isArray(remote) ? remote : []
 })
 
 const latestBlogPosts = computed<ContentResource[]>(() => {
   const remote = homeFeedData.value?.blog
-  if (Array.isArray(remote) && remote.length > 0) return remote
-  return SAMPLE_BLOG_POSTS.slice(0, 6) as unknown as ContentResource[]
+  return Array.isArray(remote) ? remote : []
 })
+
+const getNewsItemHref = (item: any): string => {
+  return resolveContentHref({ ...item, typeSlug: 'news' }, platform.value.slug)
+}
 
 const getCardImage = (item: any, fallback: string): string => {
   return item?.image?.thumbnails?.medium || item?.image?.thumbnails?.large || item?.image?.url || fallback
@@ -126,8 +129,7 @@ const getCardMetaLine = (item: any, useExactDate = false): string => {
   const dateLabel = useExactDate
     ? (formatDate(item?.published_at) || 'Reciente')
     : formatRelativeDate(item?.published_at)
-  const pages = Number(item?.pages_count || 0)
-  const readTime = item?.readingTime || (pages > 1 ? `${pages} pasos` : 'Lectura rápida')
+  const readTime = estimateReadingLabel(item)
   return `${dateLabel} · ${readTime}`
 }
 
@@ -231,14 +233,21 @@ watch(
   { flush: 'post' }
 )
 
+let isHomeUnmounted = false
+
 onMounted(async () => {
   await initSwipers()
+  await waitForHydrationComplete(nuxtApp)
+  if (isHomeUnmounted) return
   // Revalidación en vivo contra la API V2 en despliegues estáticos SSG
   await refreshHomeFeed()
-  await initSwipers()
+  if (!isHomeUnmounted) {
+    await initSwipers()
+  }
 })
 
 onUnmounted(() => {
+  isHomeUnmounted = true
   destroySwipers()
 })
 </script>
@@ -265,10 +274,11 @@ onUnmounted(() => {
         <!-- BUSCADOR CENTRAL CON SUGERENCIAS POPULARES -->
         <div class="max-w-2xl mx-auto mb-6">
           <form @submit.prevent="handleHeroSearch" class="relative flex items-center shadow-2xl rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-900/90 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all">
-            <span class="pl-4 text-slate-400 font-mono text-lg">$</span>
+            <span class="pl-4 text-slate-400 font-mono text-lg" aria-hidden="true">$</span>
             <input
               v-model="heroQuery"
-              type="text"
+              type="search"
+              aria-label="Buscar guías o comandos"
               placeholder="Ej: systemctl status, fdisk -l, iptables, umask..."
               class="w-full bg-transparent py-4 pl-3 pr-28 text-white placeholder-slate-400 focus:outline-none font-mono text-sm"
             >
@@ -281,11 +291,11 @@ onUnmounted(() => {
         <!-- PÍLDORAS DE COMANDOS FRECUENTES -->
         <div class="flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-slate-400">
           <span class="text-slate-400 font-medium">Comandos rápidos:</span>
-          <NuxtLink to="/categoria/comandos" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">systemctl</NuxtLink>
-          <NuxtLink to="/categoria/almacenamiento" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">fdisk</NuxtLink>
-          <NuxtLink to="/categoria/redes" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">iptables</NuxtLink>
-          <NuxtLink to="/herramientas" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">chmod calc</NuxtLink>
-          <NuxtLink to="/categoria/almacenamiento" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">btrfs snapshot</NuxtLink>
+          <NuxtLink to="/buscar?q=systemctl" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">systemctl</NuxtLink>
+          <NuxtLink to="/buscar?q=fdisk" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">fdisk</NuxtLink>
+          <NuxtLink to="/buscar?q=iptables" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">iptables</NuxtLink>
+          <NuxtLink to="/herramientas#chmod" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">chmod calc</NuxtLink>
+          <NuxtLink to="/buscar?q=btrfs" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 hover:text-emerald-400 border border-slate-700/60 transition-colors">btrfs snapshot</NuxtLink>
         </div>
 
       </div>
@@ -311,7 +321,7 @@ onUnmounted(() => {
         </div>
 
         <!-- CONTENEDOR SWIPER GUÍAS -->
-        <div class="relative py-4 px-2 sm:px-12">
+        <div v-if="latestGuides.length > 0" class="relative py-4 px-2 sm:px-12">
           <div class="swiper swiper-guides overflow-hidden pb-12">
             <div class="swiper-wrapper items-stretch">
 
@@ -373,12 +383,15 @@ onUnmounted(() => {
           <button type="button" aria-label="Guía anterior" class="swiper-button-prev swiper-button-prev-guides !text-emerald-400 !w-10 !h-10 !bg-slate-900/90 hover:!bg-slate-800 rounded-full border border-slate-700/80 shadow-xl after:!text-sm !left-0 sm:!-left-2 transition-all flex items-center justify-center cursor-pointer"></button>
           <button type="button" aria-label="Guía siguiente" class="swiper-button-next swiper-button-next-guides !text-emerald-400 !w-10 !h-10 !bg-slate-900/90 hover:!bg-slate-800 rounded-full border border-slate-700/80 shadow-xl after:!text-sm !right-0 sm:!-right-2 transition-all flex items-center justify-center cursor-pointer"></button>
         </div>
+        <div v-else class="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs font-mono text-slate-400">
+          Sincronizando guías publicadas desde la API...
+        </div>
 
       </div>
     </section>
 
     <!-- 5. SECCIÓN SWIPER: ÚLTIMAS NOTICIAS & ACTUALIDAD -->
-    <section class="py-14 border-b border-slate-800/80 bg-slate-900/30">
+    <section v-if="latestNews.length > 0" class="py-14 border-b border-slate-800/80 bg-slate-900/30">
       <div class="max-w-7xl mx-auto px-4 lg:px-8">
 
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
@@ -409,9 +422,9 @@ onUnmounted(() => {
                 <article class="bg-slate-900/90 rounded-2xl border border-slate-700/80 overflow-hidden shadow-2xl flex flex-col h-full w-full hover:border-amber-500/50 transition-colors group">
                   <div class="p-5 pb-3">
                     <h3 class="font-heading font-bold text-lg text-white group-hover:text-amber-400 transition-colors leading-snug line-clamp-2">
-                      <NuxtLink :to="`/noticia/${item.slug}`">
+                      <a :href="getNewsItemHref(item)">
                         {{ item.title }}
-                      </NuxtLink>
+                      </a>
                     </h3>
                   </div>
                   <div class="px-5 py-2">
@@ -441,9 +454,9 @@ onUnmounted(() => {
                         <span>👁</span>
                         {{ item.views_count || 0 }} lecturas
                       </span>
-                      <NuxtLink :to="`/noticia/${item.slug}`" class="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs transition-colors shadow">
+                      <a :href="getNewsItemHref(item)" class="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs transition-colors shadow">
                         Leer
-                      </NuxtLink>
+                      </a>
                     </div>
                   </div>
                 </article>
@@ -589,54 +602,54 @@ onUnmounted(() => {
         <div class="flex flex-wrap items-center justify-center gap-6 sm:gap-8">
 
           <!-- YOUTUBE -->
-          <a href="https://www.youtube.com/@raupulus" target="_blank" rel="noopener noreferrer" title="Canal de YouTube @raupulus" class="squircle-social-btn bg-[#dc2626] group">
+          <a href="https://www.youtube.com/@raupulus" target="_blank" rel="noopener noreferrer" aria-label="Canal de YouTube @raupulus" title="Canal de YouTube @raupulus" class="squircle-social-btn bg-[#dc2626] group">
             <div class="squircle-inner-pill">
-              <svg class="w-7 h-7 text-[#dc2626] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-7 h-7 text-[#dc2626] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
               </svg>
             </div>
           </a>
 
           <!-- GITLAB -->
-          <a href="https://gitlab.com/raupulus" target="_blank" rel="noopener noreferrer" title="GitLab @raupulus" class="squircle-social-btn bg-[#fc6d26] group">
+          <a href="https://gitlab.com/raupulus" target="_blank" rel="noopener noreferrer" aria-label="GitLab @raupulus" title="GitLab @raupulus" class="squircle-social-btn bg-[#fc6d26] group">
             <div class="squircle-inner-pill">
-              <svg class="w-7 h-7 text-[#fc6d26] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-7 h-7 text-[#fc6d26] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
                 <path d="m23.6 9.58-1.02-3.13a1.44 1.44 0 0 0-2.73 0l-1.02 3.13H5.17l-1.02-3.13a1.44 1.44 0 0 0-2.73 0L.4 9.58a1.8 1.8 0 0 0 .65 2.01L12 20.34l10.95-8.75a1.8 1.8 0 0 0 .65-2.01zM12 18.2 2.5 10.63h19L12 18.2z"/>
               </svg>
             </div>
           </a>
 
           <!-- GITHUB -->
-          <a href="https://github.com/raupulus" target="_blank" rel="noopener noreferrer" title="GitHub @raupulus" class="squircle-social-btn bg-[#181d22] group">
+          <a href="https://github.com/raupulus" target="_blank" rel="noopener noreferrer" aria-label="GitHub @raupulus" title="GitHub @raupulus" class="squircle-social-btn bg-[#181d22] group">
             <div class="squircle-inner-pill">
-              <svg class="w-7 h-7 text-[#181d22] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-7 h-7 text-[#181d22] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
                 <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
               </svg>
             </div>
           </a>
 
           <!-- TELEGRAM -->
-          <a href="https://t.me/raupulus" target="_blank" rel="noopener noreferrer" title="Canal de Telegram @raupulus" class="squircle-social-btn bg-[#0088cc] group">
+          <a href="https://t.me/raupulus" target="_blank" rel="noopener noreferrer" aria-label="Canal de Telegram @raupulus" title="Canal de Telegram @raupulus" class="squircle-social-btn bg-[#0088cc] group">
             <div class="squircle-inner-pill">
-              <svg class="w-7 h-7 text-[#0088cc] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-7 h-7 text-[#0088cc] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
               </svg>
             </div>
           </a>
 
           <!-- MASTODON -->
-          <a href="https://mastodon.social/@raupulus" target="_blank" rel="noopener noreferrer" title="Mastodon @raupulus" class="squircle-social-btn bg-[#6364ff] group">
+          <a href="https://mastodon.social/@raupulus" target="_blank" rel="noopener noreferrer" aria-label="Mastodon @raupulus" title="Mastodon @raupulus" class="squircle-social-btn bg-[#6364ff] group">
             <div class="squircle-inner-pill">
-              <svg class="w-7 h-7 text-[#6364ff] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-7 h-7 text-[#6364ff] group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M23.268 5.313c-.35-2.578-2.617-4.61-5.304-5.004C17.51.244 15.16 0 12.02 0c-3.141 0-5.49.244-5.944.309-2.687.394-4.954 2.426-5.304 5.004C.432 7.822.39 10.59.39 13.313c0 2.723.042 5.491.382 8.001.35 2.578 2.617 4.61 5.304 5.004.454.065 2.803.309 5.944.309 3.14 0 5.49-.244 5.944-.309 2.687-.394 4.954-2.426 5.304-5.004.34-2.51.382-5.278.382-8.001 0-2.723-.042-5.491-.382-8.001zm-5.717 11.233h-2.312v-6.398c0-1.472-.614-2.223-1.84-2.223-1.358 0-2.037.88-2.037 2.628v3.693H9.04V10.55c0-1.748-.679-2.628-2.037-2.628-1.226 0-1.84.751-1.84 2.223v6.398H2.85V10.23c0-1.472.376-2.645 1.13-3.517.753-.872 1.74-1.312 2.96-1.312 1.411 0 2.474.542 3.19 1.626L12 8.784l1.87-1.757c.716-1.084 1.779-1.626 3.19-1.626 1.22 0 2.207.44 2.96 1.312.754.872 1.13 2.045 1.13 3.517v6.316z"/>
               </svg>
             </div>
           </a>
 
           <!-- X (TWITTER) -->
-          <a href="https://x.com/raupulus" target="_blank" rel="noopener noreferrer" title="Cuenta en 𝕏 @raupulus" class="squircle-social-btn bg-black border border-slate-700/60 group">
+          <a href="https://x.com/raupulus" target="_blank" rel="noopener noreferrer" aria-label="Cuenta en X @raupulus" title="Cuenta en 𝕏 @raupulus" class="squircle-social-btn bg-black border border-slate-700/60 group">
             <div class="squircle-inner-pill">
-              <svg class="w-7 h-7 text-black group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-7 h-7 text-black group-hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
               </svg>
             </div>
@@ -648,7 +661,7 @@ onUnmounted(() => {
     </section>
 
     <!-- 7. SECCIÓN SWIPER: ENTRADAS DESTACADAS DEL BLOG -->
-    <section class="py-14 border-b border-slate-800/80 bg-slate-900/30">
+    <section v-if="latestBlogPosts.length > 0" class="py-14 border-b border-slate-800/80 bg-slate-900/30">
       <div class="max-w-7xl mx-auto px-4 lg:px-8">
 
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">

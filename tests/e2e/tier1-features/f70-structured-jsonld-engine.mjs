@@ -73,15 +73,21 @@ export default {
       }
     },
     {
-      name: 'F70.5: Strict Privacy: Zero occurrences of private email in any generated schema',
+      name: 'F70.5: Strict Privacy: Only authorized public emails and zero personal mail domains in generated schema',
       async run() {
         const data = { title: 'Test', author: { name: 'Raúl Caro Pastorino' } };
-        const tech = FeedsAndSeoEngine.generateJsonLd('TechArticle', data);
-        const news = FeedsAndSeoEngine.generateJsonLd('NewsArticle', data);
+        const tech = JSON.stringify(FeedsAndSeoEngine.generateJsonLd('TechArticle', data));
+        const news = JSON.stringify(FeedsAndSeoEngine.generateJsonLd('NewsArticle', data));
+        const personalDomainPattern = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
+        const allowedPublicEmails = new Set(['public@raupulus.dev', 'public@laguialinux.com']);
 
-        const forbiddenEmail = ['raupulus', 'gmail.com'].join('@');
-        expect(JSON.stringify(tech)).not.toContain(forbiddenEmail);
-        expect(JSON.stringify(news)).not.toContain(forbiddenEmail);
+        for (const payload of [tech, news]) {
+          expect(personalDomainPattern.test(payload)).toBe(false);
+          const emails = payload.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+          for (const email of emails) {
+            expect(allowedPublicEmails.has(email.toLowerCase())).toBe(true);
+          }
+        }
       }
     }
   ]

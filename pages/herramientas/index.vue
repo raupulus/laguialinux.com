@@ -23,27 +23,34 @@ import {
 } from '~/utils/sysadminTools'
 
 // SEO y Metadatos de la Suite
-useHead({
-  title: 'Suite de Herramientas Sysadmin Online · La Guía Linux',
-  meta: [
-    { name: 'description', content: 'Calculadora Chmod/Umask interactiva, Generador Crontab en castellano, Buscador de Equivalencias Windows a Linux y recomendador Distro Finder. 100% en cliente.' },
-    { property: 'og:title', content: 'Suite de Herramientas Sysadmin Online · La Guía Linux' },
-    { property: 'og:description', content: 'Herramientas interactivas de administración de sistemas procesadas 100% en tu navegador con 0ms de latencia.' },
-    { property: 'og:image', content: 'https://laguialinux.com/assets/img/covers/cover_guias.webp' }
+useSeoEngine(() => ({
+  title: 'Suite de Herramientas Sysadmin Online',
+  description:
+    'Calculadora Chmod/Umask interactiva, Generador Crontab en castellano, Buscador de Equivalencias Windows a Linux y recomendador Distro Finder. 100% en cliente.',
+  canonicalUrl: 'https://laguialinux.com/herramientas',
+  imageUrl: '/assets/img/covers/cover_herramientas.webp',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Herramientas Sysadmin', url: '/herramientas' },
   ],
+}))
+
+useHead({
   script: [
     {
       type: 'application/ld+json',
-      children: JSON.stringify({
+      key: 'ld-json-tools-webapp',
+      innerHTML: JSON.stringify({
         '@context': 'https://schema.org',
         '@type': 'WebApplication',
         inLanguage: 'es',
         name: 'Suite de Herramientas Sysadmin Online · La Guía Linux',
-        description: 'Herramientas interactivas en cliente para administración de sistemas GNU/Linux.',
-        url: 'https://laguialinux.com/herramientas'
-      })
-    }
-  ]
+        description:
+          'Herramientas interactivas en cliente para administración de sistemas GNU/Linux.',
+        url: 'https://laguialinux.com/herramientas',
+      }).replace(/</g, '\\u003c'),
+    },
+  ],
 })
 
 // Control de Pestañas Activas
@@ -170,7 +177,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
 </script>
 
 <template>
-  <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 flex-1 space-y-8">
+  <div class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 flex-1 space-y-8">
     <!-- Migas de Pan -->
     <nav class="flex items-center gap-2 text-xs font-mono text-slate-400" aria-label="Migas de pan">
       <NuxtLink to="/" class="hover:text-emerald-400 transition-colors">Inicio</NuxtLink>
@@ -207,7 +214,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
         </div>
         <div class="lg:col-span-4 hidden lg:block">
           <img
-            src="/assets/img/covers/cover_guias.webp"
+            src="/assets/img/covers/cover_herramientas.webp"
             alt="Herramientas Sysadmin La Guía Linux"
             class="w-full rounded-2xl border border-slate-800 shadow-2xl object-cover aspect-video"
             loading="lazy"
@@ -216,10 +223,12 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
       </div>
 
       <!-- Selector de Pestañas / Tabs -->
-      <div class="flex flex-wrap items-center gap-2 pt-6 mt-6 border-t border-slate-800" role="tablist">
+      <div class="flex flex-wrap items-center gap-2 pt-6 mt-6 border-t border-slate-800" role="tablist" aria-label="Herramientas disponibles">
         <button
+          id="tab-btn-chmod"
           type="button"
           role="tab"
+          aria-controls="tabpanel-chmod"
           :aria-selected="activeTab === 'chmod'"
           @click="setTab('chmod')"
           :class="[
@@ -227,11 +236,13 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
             activeTab === 'chmod' ? 'bg-emerald-600 text-slate-950 shadow-md' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
           ]"
         >
-          <span>🔐</span> Calculadora Permisos Chmod & Umask
+          <span aria-hidden="true">🔐</span> Calculadora Permisos Chmod &amp; Umask
         </button>
         <button
+          id="tab-btn-cron"
           type="button"
           role="tab"
+          aria-controls="tabpanel-cron"
           :aria-selected="activeTab === 'cron'"
           @click="setTab('cron')"
           :class="[
@@ -239,11 +250,13 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
             activeTab === 'cron' ? 'bg-emerald-600 text-slate-950 shadow-md' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
           ]"
         >
-          <span>⏱️</span> Generador y Validador Crontab
+          <span aria-hidden="true">⏱️</span> Generador y Validador Crontab
         </button>
         <button
+          id="tab-btn-equivalencias"
           type="button"
           role="tab"
+          aria-controls="tabpanel-equivalencias"
           :aria-selected="activeTab === 'equivalencias'"
           @click="setTab('equivalencias')"
           :class="[
@@ -251,11 +264,13 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
             activeTab === 'equivalencias' ? 'bg-emerald-600 text-slate-950 shadow-md' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
           ]"
         >
-          <span>🔄</span> Equivalencias Windows ↔ Linux
+          <span aria-hidden="true">🔄</span> Equivalencias Windows ↔ Linux
         </button>
         <button
+          id="tab-btn-distro"
           type="button"
           role="tab"
+          aria-controls="tabpanel-distro"
           :aria-selected="activeTab === 'distro'"
           @click="setTab('distro')"
           :class="[
@@ -263,7 +278,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
             activeTab === 'distro' ? 'bg-emerald-600 text-slate-950 shadow-md' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
           ]"
         >
-          <span>🐧</span> Selector de Distro ("Distro Finder")
+          <span aria-hidden="true">🐧</span> Selector de Distro ("Distro Finder")
         </button>
       </div>
     </div>
@@ -271,7 +286,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
     <!-- ==================================================================== -->
     <!-- 1. HERRAMIENTA: CALCULADORA CHMOD Y UMASK                           -->
     <!-- ==================================================================== -->
-    <section v-show="activeTab === 'chmod'" class="space-y-6" aria-label="Calculadora Chmod">
+    <section id="tabpanel-chmod" role="tabpanel" aria-labelledby="tab-btn-chmod" v-show="activeTab === 'chmod'" class="space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
         
         <!-- Matriz Interactiva -->
@@ -305,11 +320,11 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
             <table class="w-full text-left text-xs font-mono">
               <thead>
                 <tr class="text-slate-400 border-b border-slate-800 text-[11px] uppercase">
-                  <th class="py-2.5">Nivel</th>
-                  <th class="py-2.5 text-center">Lectura (r / 4)</th>
-                  <th class="py-2.5 text-center">Escritura (w / 2)</th>
-                  <th class="py-2.5 text-center">Ejecución (x / 1)</th>
-                  <th class="py-2.5 text-right">Octal</th>
+                  <th scope="col" class="py-2.5">Nivel</th>
+                  <th scope="col" class="py-2.5 text-center">Lectura (r / 4)</th>
+                  <th scope="col" class="py-2.5 text-center">Escritura (w / 2)</th>
+                  <th scope="col" class="py-2.5 text-center">Ejecución (x / 1)</th>
+                  <th scope="col" class="py-2.5 text-right">Octal</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
@@ -319,13 +334,13 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
                     <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Propietario (u)
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.user.read" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Propietario lectura" v-model="chmodMatrix.user.read" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.user.write" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Propietario escritura" v-model="chmodMatrix.user.write" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.user.execute" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Propietario ejecución" v-model="chmodMatrix.user.execute" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-right font-bold text-emerald-400">{{ chmodResult.octal3[0] }}</td>
                 </tr>
@@ -335,13 +350,13 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
                     <span class="w-2 h-2 rounded-full bg-cyan-400"></span> Grupo (g)
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.group.read" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Grupo lectura" v-model="chmodMatrix.group.read" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.group.write" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Grupo escritura" v-model="chmodMatrix.group.write" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.group.execute" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Grupo ejecución" v-model="chmodMatrix.group.execute" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-right font-bold text-cyan-400">{{ chmodResult.octal3[1] }}</td>
                 </tr>
@@ -351,13 +366,13 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
                     <span class="w-2 h-2 rounded-full bg-slate-400"></span> Otros (o)
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.others.read" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Otros lectura" v-model="chmodMatrix.others.read" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.others.write" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Otros escritura" v-model="chmodMatrix.others.write" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-center">
-                    <input type="checkbox" v-model="chmodMatrix.others.execute" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" aria-label="Otros ejecución" v-model="chmodMatrix.others.execute" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-0 cursor-pointer">
                   </td>
                   <td class="py-3 text-right font-bold text-slate-300">{{ chmodResult.octal3[2] }}</td>
                 </tr>
@@ -407,6 +422,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
                 <div class="text-3xl font-black font-mono text-emerald-400">{{ chmodResult.octal4 }}</div>
                 <input
                   type="text"
+                  aria-label="Valor octal chmod"
                   :value="chmodResult.octal4"
                   @input="applyChmodOctalInput"
                   placeholder="Ej: 755"
@@ -418,6 +434,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
                 <div class="text-xl font-bold font-mono text-cyan-300 mt-1">{{ chmodResult.symbolic }}</div>
                 <input
                   type="text"
+                  aria-label="Notación simbólica chmod"
                   :value="chmodResult.symbolic"
                   @input="applyChmodSymbolicInput"
                   placeholder="Ej: -rwxr-xr-x"
@@ -476,7 +493,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
     <!-- ==================================================================== -->
     <!-- 2. HERRAMIENTA: GENERADOR Y VALIDADOR CRONTAB                        -->
     <!-- ==================================================================== -->
-    <section v-show="activeTab === 'cron'" class="space-y-6" aria-label="Generador Cron">
+    <section id="tabpanel-cron" role="tabpanel" aria-labelledby="tab-btn-cron" v-show="activeTab === 'cron'" class="space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
         
         <div class="lg:col-span-7 bg-slate-950/80 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6">
@@ -509,31 +526,31 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
           <!-- 5 Campos Editables -->
           <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 pt-2">
             <div>
-              <label class="text-[11px] font-mono text-slate-400 block mb-1">Minuto (0-59)</label>
-              <input v-model="cronMin" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+              <label for="cron-min" class="text-[11px] font-mono text-slate-400 block mb-1">Minuto (0-59)</label>
+              <input id="cron-min" v-model="cronMin" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
             </div>
             <div>
-              <label class="text-[11px] font-mono text-slate-400 block mb-1">Hora (0-23)</label>
-              <input v-model="cronHour" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+              <label for="cron-hour" class="text-[11px] font-mono text-slate-400 block mb-1">Hora (0-23)</label>
+              <input id="cron-hour" v-model="cronHour" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
             </div>
             <div>
-              <label class="text-[11px] font-mono text-slate-400 block mb-1">Día Mes (1-31)</label>
-              <input v-model="cronDom" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+              <label for="cron-dom" class="text-[11px] font-mono text-slate-400 block mb-1">Día Mes (1-31)</label>
+              <input id="cron-dom" v-model="cronDom" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
             </div>
             <div>
-              <label class="text-[11px] font-mono text-slate-400 block mb-1">Mes (1-12)</label>
-              <input v-model="cronMonth" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+              <label for="cron-month" class="text-[11px] font-mono text-slate-400 block mb-1">Mes (1-12)</label>
+              <input id="cron-month" v-model="cronMonth" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
             </div>
             <div>
-              <label class="text-[11px] font-mono text-slate-400 block mb-1">Día Sem (0-6)</label>
-              <input v-model="cronDow" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
+              <label for="cron-dow" class="text-[11px] font-mono text-slate-400 block mb-1">Día Sem (0-6)</label>
+              <input id="cron-dow" v-model="cronDow" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500">
             </div>
           </div>
 
           <!-- Comando a Ejecutar -->
           <div>
-            <label class="text-xs font-mono text-slate-400 block mb-1.5">Comando o Script a ejecutar:</label>
-            <input v-model="cronCmd" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500">
+            <label for="cron-cmd" class="text-xs font-mono text-slate-400 block mb-1.5">Comando o Script a ejecutar:</label>
+            <input id="cron-cmd" v-model="cronCmd" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500">
           </div>
         </div>
 
@@ -593,7 +610,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
     <!-- ==================================================================== -->
     <!-- 3. HERRAMIENTA: EQUIVALENCIAS WINDOWS ↔ LINUX                        -->
     <!-- ==================================================================== -->
-    <section v-show="activeTab === 'equivalencias'" class="space-y-6" aria-label="Equivalencias Windows y Linux">
+    <section id="tabpanel-equivalencias" role="tabpanel" aria-labelledby="tab-btn-equivalencias" v-show="activeTab === 'equivalencias'" class="space-y-6">
       <div class="bg-slate-950/80 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6">
         
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
@@ -606,13 +623,15 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
 
           <!-- Barra de Búsqueda Instantánea -->
           <div class="relative w-full sm:w-80">
+            <label for="eq-search-input" class="sr-only">Buscar programa equivalente</label>
             <input
+              id="eq-search-input"
               v-model="eqSearchQuery"
-              type="text"
+              type="search"
               placeholder="Buscar programa (ej. Photoshop, PuTTY, Office)..."
               class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-emerald-500 transition-colors"
             >
-            <span class="absolute left-3 top-2.5 text-slate-500 text-xs">🔍</span>
+            <span aria-hidden="true" class="absolute left-3 top-2.5 text-slate-500 text-xs">🔍</span>
           </div>
         </div>
 
@@ -693,7 +712,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
     <!-- ==================================================================== -->
     <!-- 4. HERRAMIENTA: SELECTOR DE DISTRO ("DISTRO FINDER")                -->
     <!-- ==================================================================== -->
-    <section v-show="activeTab === 'distro'" class="space-y-6" aria-label="Selector de Distribuciones">
+    <section id="tabpanel-distro" role="tabpanel" aria-labelledby="tab-btn-distro" v-show="activeTab === 'distro'" class="space-y-6">
       <div class="max-w-4xl mx-auto bg-slate-950/80 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-8">
         
         <div class="text-center max-w-xl mx-auto space-y-2">
@@ -930,7 +949,7 @@ const distroResult = computed(() => evaluateDistroRecommendation(distroAnswers.v
       </div>
     </section>
 
-  </main>
+  </div>
 </template>
 
 <style scoped>

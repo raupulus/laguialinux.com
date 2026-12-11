@@ -16,16 +16,12 @@ const { unsubscribeNewsletter, postNewsletterSubscription } = useApiClient()
 // =============================================================================
 // Metadatos SEO (noindex para páginas transaccionales de baja)
 // =============================================================================
-useHead({
-  title: computed(() => `Gestionar Baja del Boletín · ${platform.value.name}`),
-  meta: [
-    {
-      name: 'description',
-      content: `Página web de cancelación de suscripción a la newsletter de ${platform.value.name}. Cumplimiento con RFC 8058 y baja voluntaria asistida.`,
-    },
-    { name: 'robots', content: 'noindex, nofollow' },
-  ],
-})
+useSeoEngine(() => ({
+  title: 'Gestionar Baja del Boletín',
+  description: `Página web de cancelación de suscripción a la newsletter de ${platform.value.name}. Cumplimiento con RFC 8058 y baja voluntaria asistida.`,
+  canonicalUrl: `https://${platform.value.domain}/newsletter/baja`,
+  noindex: true,
+}))
 
 // =============================================================================
 // Extracción de Token desde URL Query o Parámetro de Ruta
@@ -85,10 +81,9 @@ const handleUndoResubscribe = async () => {
 
   isUndoing.value = true
   try {
-    const resolvedPlatformId = platform.value.slug === 'news' ? 2 : 1
     await postNewsletterSubscription({
       email: emailVal,
-      platform_id: resolvedPlatformId,
+      privacy_accepted: true,
     })
     undoSuccessMessage.value = '¡Suscripción reactivada! Revisa tu bandeja de entrada para verificar tu correo.'
   } catch (err: any) {
@@ -100,7 +95,7 @@ const handleUndoResubscribe = async () => {
 </script>
 
 <template>
-  <main class="max-w-4xl mx-auto w-full px-4 lg:px-8 py-12 flex-1 flex flex-col justify-center">
+  <div class="max-w-4xl mx-auto w-full px-4 lg:px-8 py-12 flex-1 flex flex-col justify-center">
 
     <!-- TARJETA PRINCIPAL DEL FLUJO DE BAJA ANTI-PREFETCH -->
     <div class="bg-gradient-to-br from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-8 relative overflow-hidden">
@@ -241,9 +236,12 @@ const handleUndoResubscribe = async () => {
             ¿Has pulsado el botón por error o deseas reactivar tu suscripción?
           </div>
           <div class="flex flex-col sm:flex-row gap-3">
+            <label for="undo-unsubscribe-email" class="sr-only">Correo electrónico para reactivar suscripción</label>
             <input
+              id="undo-unsubscribe-email"
               v-model="undoEmail"
               type="email"
+              autocomplete="email"
               placeholder="Introduce tu correo para reactivar"
               class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
             />
@@ -303,5 +301,5 @@ const handleUndoResubscribe = async () => {
 
     </div>
 
-  </main>
+  </div>
 </template>

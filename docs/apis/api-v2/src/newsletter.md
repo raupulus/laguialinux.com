@@ -50,6 +50,7 @@ durante ese minuto, no es un límite por persona.
 | `email` | string | `required`, formato email, máx. 255 |
 | `name` | string\|null | opcional |
 | `platform_id` | int | `required`, debe existir en `platforms`. Si no se manda, se intenta resolver por el dominio (`Host`) de la petición; si tampoco así se encuentra una plataforma, falla la validación |
+| `privacy_accepted` | boolean | `required`, `accepted` (`true`). Verificado en vivo contra el backend Laravel (`422` si falta o es `false`) |
 
 - **Respuesta 201** (mismo mensaje tanto si es alta nueva como si reactiva una baja anterior):
 
@@ -188,4 +189,4 @@ cliente que sí quiere el semántico `DELETE` + `204`.
 
 
 ---
-> Creado: 2026-10-11 · Última revisión: 2026-10-12
+> Creado: 2026-10-11 · Última revisión: 2026-12-11

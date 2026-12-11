@@ -48,7 +48,7 @@ const { isGuides, isNews } = usePlatform()
       <span class="text-slate-500 font-mono text-[11px] hidden md:inline">Compartiendo conocimiento desde 2001</span>
       <span class="hidden md:inline">·</span>
       <a href="https://t.me/raupulus" target="_blank" rel="noopener noreferrer" class="hover:text-cyan-400 transition-colors hidden sm:inline">Telegram</a>
-      <NuxtLink to="/contacto" class="hover:text-emerald-400 transition-colors font-medium">Contacto</NuxtLink>
+      <NuxtLink to="/contacto" :class="isNews ? 'hover:text-orange-400' : 'hover:text-emerald-400'" class="transition-colors font-medium">Contacto</NuxtLink>
     </div>
   </aside>
 </template>

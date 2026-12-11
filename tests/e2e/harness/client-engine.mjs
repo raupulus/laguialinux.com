@@ -959,11 +959,11 @@ export class CveAlertEngine {
       return { shouldDisplay: false, alert: null };
     }
 
-    // Condition 3: Published within 14 days
+    // Condition 3: Published within 72 hours (3 days)
     const pubDate = Date.parse(newsItem.published_at || '');
     if (!isNaN(pubDate)) {
-      const ageDays = (now - pubDate) / (1000 * 60 * 60 * 24);
-      if (ageDays > 14) {
+      const ageHours = (now - pubDate) / (1000 * 60 * 60);
+      if (ageHours > 72 || ageHours < -0.1) {
         return { shouldDisplay: false, alert: null };
       }
     }

@@ -1,6 +1,5 @@
 import { expect } from '../harness/assert.mjs';
 import { TaxonomyEngine } from '../harness/client-engine.mjs';
-import { DEFAULT_CATEGORIES } from '../../../utils/categoriesData.ts';
 
 export default {
   feature: 'F8: Mega-Menu Dropdown (CategoryMenu.vue)',
@@ -52,17 +51,12 @@ export default {
       }
     },
     {
-      name: 'F8.5: Fallback to static DEFAULT_CATEGORIES matches official ecosystem hierarchy',
+      name: 'F8.5: Degrades cleanly without injecting static mock categories when API returns empty array',
       async run() {
-        expect(DEFAULT_CATEGORIES).toBeTruthy();
-        expect(DEFAULT_CATEGORIES.laguialinux).toBeTruthy('laguialinux fallback must exist');
-        expect(DEFAULT_CATEGORIES.news).toBeTruthy('news fallback must exist');
-
-        const guidesRoots = DEFAULT_CATEGORIES.laguialinux.map(c => c.slug);
-        expect(guidesRoots).toContain('comandos');
-        expect(guidesRoots).toContain('almacenamiento');
-        expect(guidesRoots).toContain('redes');
-        expect(guidesRoots).toContain('seguridad');
+        const emptyMenu = TaxonomyEngine.transformMegaMenu([]);
+        expect(emptyMenu.rootCategories.length).toBe(0);
+        expect(emptyMenu.subcategories.length).toBe(0);
+        expect(emptyMenu.activeCategory).toBeNull();
       }
     }
   ]

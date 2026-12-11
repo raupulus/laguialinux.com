@@ -35,6 +35,7 @@ Thumbs.db
 !.env.example
 !.env.example.production
 !.env.news.example
+!.env.news.example.production
 !.env-guias.example
 !.env-noticias.example
 

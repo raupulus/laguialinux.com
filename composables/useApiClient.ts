@@ -20,7 +20,16 @@ import type {
 } from '~/types'
 
 const DEFAULT_TTL_MS = 60_000 // 60s TTL
+const PRERENDER_CACHE_TTL_MS = 180_000 // 3 min durante `pnpm generate`
 const STORAGE_PREFIX = 'lgl_etag_'
+
+// Caché compartida en memoria de proceso para deduplicar peticiones idénticas durante `pnpm generate`
+const serverProcessGetCache = new Map<string, { body: ApiResponse<any>; expiresAt: number }>()
+const inflightGetRequests = new Map<string, Promise<ApiResponse<any>>>()
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 /**
  * Clase de Error de API tipada y compatible con Error estándar
@@ -230,6 +239,7 @@ export const useApiClient = () => {
 
   // Memoria reactiva aislada para SSR y sincronizada con el cliente
   const memoryCache = useState<Record<string, ETagCacheEntry<any>>>('lgl_api_etag_cache', () => ({}))
+  const platformIdCache = useState<Record<string, number>>('lgl_api_platform_ids', () => ({}))
 
   const getCacheEntry = <T>(key: string): ETagCacheEntry<T> | null => {
     if (memoryCache.value[key]) {
@@ -265,6 +275,20 @@ export const useApiClient = () => {
     const cacheKey = buildCacheKey(method || 'GET', fullUrl, query)
     const ttl = options.cacheTtlMs !== undefined ? options.cacheTtlMs : DEFAULT_TTL_MS
 
+    // En SSR / prerender (`pnpm generate`), reutilizar respuestas GET idénticas en memoria de proceso
+    if (import.meta.server && isGet && !options.skipCache) {
+      const procCached = serverProcessGetCache.get(cacheKey)
+      if (procCached && procCached.expiresAt > Date.now()) {
+        return procCached.body as ApiResponse<T>
+      }
+    }
+
+    // Deduplicación de peticiones GET simultáneas en vuelo (solo sin AbortSignal dedicado para respetar cancelaciones individuales)
+    const canDeduplicateInflight = isGet && !options.skipCache && !options.signal
+    if (canDeduplicateInflight && inflightGetRequests.has(cacheKey)) {
+      return (await inflightGetRequests.get(cacheKey)) as ApiResponse<T>
+    }
+
     // Buscar entrada previa si aplica
     const cachedEntry = isGet && !options.skipCache ? getCacheEntry<T>(cacheKey) : null
 
@@ -283,74 +307,103 @@ export const useApiClient = () => {
       headers['If-None-Match'] = cachedEntry.etag
     }
 
-    try {
-      const response = await $fetch.raw<ApiResponse<T>>(fullUrl, {
-        method,
-        query,
-        headers,
-        body: options.body,
-        signal: options.signal,
-        ignoreResponseError: true,
-      })
+    const executeFetch = async (attempt = 0): Promise<ApiResponse<T>> => {
+      try {
+        const response = await $fetch.raw<ApiResponse<T>>(fullUrl, {
+          method,
+          query,
+          headers,
+          body: options.body,
+          signal: options.signal,
+          ignoreResponseError: true,
+        })
 
-      // 1. Manejo transparente de HTTP 304 Not Modified
-      if (response.status === 304) {
-        if (cachedEntry) {
+        // Backoff automático ante rate limit 429 durante generación estática (`pnpm generate`)
+        if (import.meta.server && response.status === 429 && attempt < 2) {
+          const retrySec = Math.min(
+            65,
+            Math.max(2, parseRetryAfter(response.headers.get('retry-after')) ?? 10)
+          )
+          await sleepMs((retrySec + 1) * 1000)
+          return executeFetch(attempt + 1)
+        }
+
+        // 1. Manejo transparente de HTTP 304 Not Modified
+        if (response.status === 304) {
+          if (cachedEntry) {
+            cachedEntry.timestamp = Date.now()
+            setCacheEntry(cacheKey, cachedEntry)
+            return cachedEntry.data
+          }
+          return {
+            success: true,
+            message: 'Sin modificaciones',
+            data: null as unknown as T,
+          }
+        }
+
+        // 2. Manejo de HTTP 204 No Content
+        if (response.status === 204) {
+          return {
+            success: true,
+            message: 'Operación completada',
+            data: null as unknown as T,
+          }
+        }
+
+        // 3. Manejo de respuestas 2xx
+        if (response.status >= 200 && response.status < 300) {
+          const body = (response._data || {}) as ApiResponse<T>
+          const etag = response.headers.get('etag') || response.headers.get('ETag')
+
+          if (isGet && !options.skipCache) {
+            if (etag) {
+              const newEntry: ETagCacheEntry<T> = {
+                etag,
+                data: body,
+                timestamp: Date.now(),
+                ttl,
+              }
+              setCacheEntry(cacheKey, newEntry)
+            }
+            if (import.meta.server) {
+              serverProcessGetCache.set(cacheKey, {
+                body,
+                expiresAt: Date.now() + PRERENDER_CACHE_TTL_MS,
+              })
+            }
+          }
+
+          return body
+        }
+
+        // 4. Códigos de error HTTP (4xx, 5xx)
+        throw normalizeError({
+          statusCode: response.status,
+          data: response._data,
+          headers: response.headers,
+        })
+      } catch (err: any) {
+        const status = Number(err.statusCode || err.status || err.response?.status || 0)
+        if (status === 304 && cachedEntry) {
           cachedEntry.timestamp = Date.now()
           setCacheEntry(cacheKey, cachedEntry)
           return cachedEntry.data
         }
-        return {
-          success: true,
-          message: 'Sin modificaciones',
-          data: null as unknown as T,
-        }
+
+        throw normalizeError(err)
       }
-
-      // 2. Manejo de HTTP 204 No Content
-      if (response.status === 204) {
-        return {
-          success: true,
-          message: 'Operación completada',
-          data: null as unknown as T,
-        }
-      }
-
-      // 3. Manejo de respuestas 2xx
-      if (response.status >= 200 && response.status < 300) {
-        const body = (response._data || {}) as ApiResponse<T>
-        const etag = response.headers.get('etag') || response.headers.get('ETag')
-
-        if (isGet && etag && !options.skipCache) {
-          const newEntry: ETagCacheEntry<T> = {
-            etag,
-            data: body,
-            timestamp: Date.now(),
-            ttl,
-          }
-          setCacheEntry(cacheKey, newEntry)
-        }
-
-        return body
-      }
-
-      // 4. Códigos de error HTTP (4xx, 5xx)
-      throw normalizeError({
-        statusCode: response.status,
-        data: response._data,
-        headers: response.headers,
-      })
-    } catch (err: any) {
-      // Salvaguarda: si de alguna forma $fetch lanzó una excepción con 304
-      const status = Number(err.statusCode || err.status || err.response?.status || 0)
-      if (status === 304 && cachedEntry) {
-        cachedEntry.timestamp = Date.now()
-        setCacheEntry(cacheKey, cachedEntry)
-        return cachedEntry.data
-      }
-
-      throw normalizeError(err)
     }
+
+    if (canDeduplicateInflight) {
+      const promise = executeFetch().finally(() => {
+        inflightGetRequests.delete(cacheKey)
+      })
+      inflightGetRequests.set(cacheKey, promise)
+      return await promise
+    }
+
+    return await executeFetch()
   }
 
   // =========================================================================
@@ -387,7 +440,8 @@ export const useApiClient = () => {
     const target = resolvePlatformSlug(options)
     try {
       const res = await request<CategoryResource[]>(`/platforms/${target}/categories`, options)
-      if (canFallbackNewsToMain(options) && (!Array.isArray(res?.data) || res.data.length === 0)) {
+      const isUnmodified304 = res?.success === true && res?.data === null && res?.message === 'Sin modificaciones'
+      if (!isUnmodified304 && canFallbackNewsToMain(options) && (res?.data == null || (Array.isArray(res.data) && res.data.length === 0))) {
         return await request<CategoryResource[]>('/platforms/laguialinux/categories', options)
       }
       return res
@@ -406,7 +460,8 @@ export const useApiClient = () => {
     const target = resolvePlatformSlug(options)
     try {
       const res = await request<TagResource[]>(`/platforms/${target}/tags`, options)
-      if (canFallbackNewsToMain(options) && (!Array.isArray(res?.data) || res.data.length === 0)) {
+      const isUnmodified304 = res?.success === true && res?.data === null && res?.message === 'Sin modificaciones'
+      if (!isUnmodified304 && canFallbackNewsToMain(options) && (res?.data == null || (Array.isArray(res.data) && res.data.length === 0))) {
         return await request<TagResource[]>('/platforms/laguialinux/tags', options)
       }
       return res
@@ -433,14 +488,24 @@ export const useApiClient = () => {
         query,
       }) as ApiPaginatedResponse<ContentResource>
 
-      if (canFallbackNewsToMain(options) && (!Array.isArray(res?.data) || res.data.length === 0)) {
+      const isUnmodified304 = res?.success === true && res?.data === null && res?.message === 'Sin modificaciones'
+      if (!isUnmodified304 && canFallbackNewsToMain(options) && (res?.data == null || (Array.isArray(res.data) && res.data.length === 0))) {
+        // Si la plataforma `news` tiene contenidos propios publicados, no repetir consulta al buscar un filtro sin coincidencias
+        const totalInNews = Number(res?.meta?.total ?? 0)
+        const hasFilter = Boolean(query.q || query.category || query.tag || query.technology || query.from || query.to)
+        if (hasFilter && platformIdCache.value['news_has_own_contents'] === 1) {
+          return res
+        }
         return await request<ContentResource[]>('/platforms/laguialinux/contents', {
           ...options,
           query: {
             ...query,
-            type: query.type || 'news',
+            type: 'news',
           },
         }) as ApiPaginatedResponse<ContentResource>
+      }
+      if (canFallbackNewsToMain(options) && Array.isArray(res?.data) && res.data.length > 0) {
+        platformIdCache.value['news_has_own_contents'] = 1
       }
       return res
     } catch (err) {
@@ -449,7 +514,7 @@ export const useApiClient = () => {
           ...options,
           query: {
             ...query,
-            type: query.type || 'news',
+            type: 'news',
           },
         }) as Promise<ApiPaginatedResponse<ContentResource>>
       }
@@ -483,7 +548,9 @@ export const useApiClient = () => {
         ...options,
         query,
       })
-      if (canFallbackNewsToMain(options) && !hasNewsHighlights(res?.data)) {
+      const isUnmodified304 =
+        res?.success === true && res?.data === null && res?.message === 'Sin modificaciones'
+      if (!isUnmodified304 && canFallbackNewsToMain(options) && !hasNewsHighlights(res?.data)) {
         return await request<ContentHighlightsData>('/platforms/laguialinux/contents/highlights', {
           ...options,
           query,
@@ -580,19 +647,60 @@ export const useApiClient = () => {
   }
 
   /**
+   * Resuelve dinámicamente el ID numérico real de la plataforma activa desde la API V2
+   * (p. ej. laguialinux -> id 2, news -> id 5) sin valores mágicos hardcodeados.
+   */
+  const resolvePlatformId = async (options?: ApiClientRequestOptions): Promise<number | undefined> => {
+    const target = resolvePlatformSlug(options)
+    if (platformIdCache.value[target]) {
+      return platformIdCache.value[target]
+    }
+    try {
+      const info = await getPlatformInfo(options)
+      const id = Number(info?.data?.id)
+      if (Number.isFinite(id) && id > 0) {
+        platformIdCache.value[target] = id
+        return id
+      }
+    } catch {
+      // Si falla la resolución previa, se omite platform_id para que el backend resuelva por Host
+    }
+    return undefined
+  }
+
+  /**
    * Suscribe una dirección a la newsletter de la plataforma activa
    */
-  const postNewsletterSubscription = (
+  const postNewsletterSubscription = async (
     payload: NewsletterSubscriptionPayload,
     options?: ApiClientRequestOptions
   ): Promise<ApiResponse<null>> => {
-    const resolvedPlatformId = payload.platform_id ?? (platformSlug.value === 'news' ? 2 : 1)
+    const resolvedPlatformId = payload.platform_id ?? (await resolvePlatformId(options))
     return request<null>('/newsletter/subscriptions', {
       ...options,
       method: 'POST',
       body: {
         ...payload,
-        platform_id: resolvedPlatformId,
+        privacy_accepted: payload.privacy_accepted ?? true,
+        ...(resolvedPlatformId ? { platform_id: resolvedPlatformId } : {}),
+      },
+    })
+  }
+
+  /**
+   * Reenvía el correo de verificación de suscripción con patrón anti-enumeración
+   */
+  const resendNewsletterVerification = async (
+    email: string,
+    options?: ApiClientRequestOptions
+  ): Promise<ApiResponse<null>> => {
+    const resolvedPlatformId = await resolvePlatformId(options)
+    return request<null>('/newsletter/subscriptions/verification', {
+      ...options,
+      method: 'POST',
+      body: {
+        email,
+        ...(resolvedPlatformId ? { platform_id: resolvedPlatformId } : {}),
       },
     })
   }
@@ -670,7 +778,9 @@ export const useApiClient = () => {
     getContentBySlug,
     getContentPage,
     postContact,
+    resolvePlatformId,
     postNewsletterSubscription,
+    resendNewsletterVerification,
     confirmNewsletter,
     unsubscribeNewsletter,
     clearCache,

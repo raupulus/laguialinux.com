@@ -1,7 +1,5 @@
 // server/routes/[category]/feed.xml.ts
 import { defineEventHandler, setHeader, createError } from 'h3'
-import { DEFAULT_CATEGORIES } from '~/utils/categoriesData'
-import { SAMPLE_GUIDES, SAMPLE_NEWS } from '~/utils/sampleContentsData'
 
 function escapeXml(unsafe: string): string {
   return unsafe.replace(/[<>&'"]/g, (c) => {
@@ -31,33 +29,90 @@ export default defineEventHandler(async (event) => {
 
   let platformSlug = (config.public?.platformSlug as string) || 'laguialinux'
   let isNews = platformSlug === 'news'
-  let domain = (config.public?.platformDomain as string) || (isNews ? 'news.laguialinux.com' : 'laguialinux.com')
+  let domain =
+    (config.public?.platformDomain as string) ||
+    (isNews ? 'news.laguialinux.com' : 'laguialinux.com')
 
   if (reqHost.startsWith('news.') || reqHost === 'news.laguialinux.com') {
     platformSlug = 'news'
     isNews = true
     domain = reqHost
-  } else if (reqHost === 'laguialinux.com' || (reqHost.includes('laguialinux') && !reqHost.includes('news'))) {
+  } else if (
+    reqHost === 'laguialinux.com' ||
+    (reqHost.includes('laguialinux') && !reqHost.includes('news'))
+  ) {
     platformSlug = 'laguialinux'
     isNews = false
     domain = reqHost
   }
 
-  const siteName = (config.public?.platformName as string) || (isNews ? 'News La Guía Linux' : 'La Guía Linux')
+  if (isNews && domain === 'laguialinux.com') {
+    domain = 'news.laguialinux.com'
+  } else if (!isNews && domain === 'news.laguialinux.com') {
+    domain = 'laguialinux.com'
+  }
 
-  // Find category in taxonomy
-  const availableCategories = DEFAULT_CATEGORIES[platformSlug] || []
-  const categoryMeta = availableCategories.find(c => c.slug === categorySlug)
+  const siteName =
+    (config.public?.platformName as string) ||
+    (isNews ? 'Noticias La Guía Linux' : 'La Guía Linux')
+
+  const apiBaseUrl = (
+    (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
+  ).replace(/\/+$/, '')
+
+  // 1. Validar categoría contra el árbol real de la API V2 (raíz o subcategoría)
+  let categoriesTree: any[] = []
+  const catsRes = await $fetch<{ success?: boolean; data?: any[] }>(
+    `${apiBaseUrl}/platforms/${platformSlug}/categories`,
+    { timeout: 5000 }
+  ).catch(() => null)
+
+  if (Array.isArray(catsRes?.data) && catsRes.data.length > 0) {
+    categoriesTree = catsRes.data
+  } else if (isNews) {
+    const fallbackCats = await $fetch<{ success?: boolean; data?: any[] }>(
+      `${apiBaseUrl}/platforms/laguialinux/categories`,
+      { timeout: 5000 }
+    ).catch(() => null)
+    if (Array.isArray(fallbackCats?.data)) {
+      categoriesTree = fallbackCats.data
+    }
+  }
+
+  let categoryMeta: { slug: string; name: string; description?: string | null; rootSlug: string } | null = null
+
+  for (const cat of categoriesTree) {
+    if (String(cat?.slug || '').toLowerCase() === categorySlug) {
+      categoryMeta = {
+        slug: cat.slug,
+        name: cat.name,
+        description: cat.description,
+        rootSlug: cat.slug,
+      }
+      break
+    }
+    const sub = (cat?.subcategories || []).find(
+      (s: any) => String(s?.slug || '').toLowerCase() === categorySlug
+    )
+    if (sub) {
+      categoryMeta = {
+        slug: sub.slug,
+        name: sub.name,
+        description: sub.description,
+        rootSlug: cat.slug,
+      }
+      break
+    }
+  }
 
   if (!categoryMeta) {
-    // If category not found in taxonomy, return 404
     throw createError({
       statusCode: 404,
       statusMessage: `Canal RSS no encontrado para la categoría '${categorySlug}'`,
     })
   }
 
-  // Filter content items for this specific category
+  // 2. Consultar contenidos reales de la categoría
   let items: Array<{
     title: string
     slug: string
@@ -67,65 +122,61 @@ export default defineEventHandler(async (event) => {
     url: string
   }> = []
 
-  const apiBaseUrl = (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
-
   try {
-    const apiRes = await $fetch<{ success: boolean, data: any[] }>(
-      `${apiBaseUrl}/platforms/${platformSlug}/contents?category=${categorySlug}&per_page=20`,
-      { timeout: 2500 }
+    let apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
+      `${apiBaseUrl}/platforms/${platformSlug}/contents?category=${encodeURIComponent(categorySlug)}&per_page=100&sort=-published_at`,
+      { timeout: 5000 }
     ).catch(() => null)
 
-    if (apiRes?.success && Array.isArray(apiRes.data) && apiRes.data.length > 0) {
-      items = apiRes.data.map(item => ({
-        title: item.title,
-        slug: item.slug,
-        excerpt: item.excerpt || item.seo_description || '',
-        publishedAt: item.published_at || new Date().toISOString(),
-        category: categoryMeta.name,
-        url: `https://${domain}/${isNews ? 'noticia' : 'guia'}/${item.slug}`,
-      }))
+    if (isNews && (!Array.isArray(apiRes?.data) || apiRes.data.length === 0)) {
+      apiRes = await $fetch<{ success?: boolean; data?: any[] }>(
+        `${apiBaseUrl}/platforms/laguialinux/contents?type=news&category=${encodeURIComponent(categorySlug)}&per_page=100&sort=-published_at`,
+        { timeout: 5000 }
+      ).catch(() => null)
+    }
+
+    if (Array.isArray(apiRes?.data)) {
+      items = apiRes.data
+        .filter((item) => {
+          if (!item?.slug) return false
+          if (item.visibility && item.visibility.rss === false) return false
+          const typeSlug = String(item.type?.slug || (isNews ? 'news' : 'guide')).toLowerCase()
+          if (isNews && typeSlug !== 'news') return false
+          if (!isNews && typeSlug === 'news') return false
+          return true
+        })
+        .slice(0, 25)
+        .map((item) => {
+          const typeSlug = String(item.type?.slug || '').toLowerCase()
+          const prefix = isNews ? 'noticia' : typeSlug === 'blog' ? 'blog' : 'guia'
+          return {
+            title: item.title,
+            slug: item.slug,
+            excerpt: item.excerpt || item.seo_description || '',
+            publishedAt: item.published_at || new Date().toISOString(),
+            category: categoryMeta!.name,
+            url: `https://${domain}/${prefix}/${item.slug}`,
+          }
+        })
     }
   } catch {
-    // Offline fallback
+    // Emitir canal válido vacío si la API de contenidos falla puntualmente
   }
 
-  if (items.length === 0) {
-    if (isNews) {
-      items = SAMPLE_NEWS
-        .filter(n => n.categorySlug === categorySlug)
-        .map(n => ({
-          title: n.title,
-          slug: n.slug,
-          excerpt: n.excerpt,
-          publishedAt: n.published_at,
-          category: n.categoryName,
-          url: `https://${domain}/noticia/${n.slug}`,
-        }))
-    } else {
-      items = SAMPLE_GUIDES
-        .filter(g => g.categorySlug === categorySlug)
-        .map(g => ({
-          title: g.title,
-          slug: g.slug,
-          excerpt: g.excerpt || '',
-          publishedAt: g.published_at,
-          category: g.categoryName,
-          url: `https://${domain}/guia/${g.slug}`,
-        }))
-    }
-  }
-
-  const lastBuildDate = items.length > 0
-    ? new Date(items[0].publishedAt).toUTCString()
-    : new Date().toUTCString()
+  const lastBuildDate =
+    items.length > 0
+      ? new Date(items[0].publishedAt).toUTCString()
+      : new Date().toUTCString()
 
   const channelTitle = `${categoryMeta.name} · ${siteName}`
-  const channelDescription = categoryMeta.description
-    || `Canal RSS temático de ${categoryMeta.name} en ${siteName}.`
+  const channelDescription =
+    categoryMeta.description ||
+    `Canal RSS temático de ${categoryMeta.name} en ${siteName}.`
 
-  const xmlItems = items.map((item) => {
-    const pubDate = new Date(item.publishedAt).toUTCString()
-    return `    <item>
+  const xmlItems = items
+    .map((item) => {
+      const pubDate = new Date(item.publishedAt).toUTCString()
+      return `    <item>
       <title><![CDATA[${escapeCdata(item.title)}]]></title>
       <link>${escapeXml(item.url)}</link>
       <guid isPermaLink="true">${escapeXml(item.url)}</guid>
@@ -135,16 +186,17 @@ export default defineEventHandler(async (event) => {
       <description><![CDATA[${escapeCdata(item.excerpt)}]]></description>
       <content:encoded><![CDATA[${escapeCdata(item.excerpt)}]]></content:encoded>
     </item>`
-  }).join('\n')
+    })
+    .join('\n')
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" 
+<rss version="2.0"
      xmlns:atom="http://www.w3.org/2005/Atom"
      xmlns:dc="http://purl.org/dc/elements/1.1/"
      xmlns:content="http://purl.org/rss/1.0/modules/content/">
   <channel>
     <title><![CDATA[${escapeCdata(channelTitle)}]]></title>
-    <link>https://${domain}/categoria/${categorySlug}</link>
+    <link>https://${domain}/categoria/${categoryMeta.rootSlug}</link>
     <description><![CDATA[${escapeCdata(channelDescription)}]]></description>
     <language>es-ES</language>
     <lastBuildDate>${lastBuildDate}</lastBuildDate>
@@ -156,7 +208,7 @@ ${xmlItems}
 </rss>`
 
   setHeader(event, 'content-type', 'application/xml; charset=utf-8')
-  setHeader(event, 'cache-control', 'public, max-age=3600, s-maxage=3600')
+  setHeader(event, 'cache-control', 'public, max-age=1800, s-maxage=1800')
 
   return xml
 })

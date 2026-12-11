@@ -1,39 +1,40 @@
-# Guías de Despliegue (`docs/deploys/`)
+# Guías de Despliegue en Producción (`docs/deploys/`)
 
-Guía técnica para el despliegue del frontend Nuxt en entornos de producción sobre el servidor **Odin** (Apache2 + SSG).
-
----
-
-## 1. Arquitectura de Despliegue en Producción (Odin - Apache2)
-
-El frontend opera bajo un modelo **estático en servidor (SSG con `pnpm generate`) + carga dinámica de contenido en cliente directamente contra la API REST V2**. No existen procesos permanentes de Node.js, backend de Nuxt, PM2, Docker ni puertos TCP locales en ejecución para este proyecto.
-
-### Principios Operativos Clave
-- **Contenido dinámico en tiempo real**: las portadas (`HomeGuides.vue`, `HomeNews.vue`), listados (`/guias`, `/blog`, `/categoria/[slug]`, `/etiqueta/[slug]`), buscador y vistas de detalle (`/noticia/[slug]`, `/guia/[slug]`, `/blog/[slug]`) consultan y revalidan datos en vivo directamente desde la API V2 en el navegador (aprovechando `ETag` / `304 Not Modified` y caché cliente SWR de 60s).
-- **Rutas nuevas sin redesplegar**: `public/.htaccess` aplica fallback SPA hacia `/200.html` para rutas inexistentes en disco, permitiendo abrir al instante cualquier noticia o guía recién publicada en la API.
-- **Sitemap nocturno automatizado**: el `sitemap.xml` se regenera cada noche mediante scripts programados en el servidor para mantener sincronizada la indexación con los nuevos contenidos publicados.
-
-Apache2 sirve directamente los archivos estáticos a través de un esquema de **releases atómicas con symlinks**:
-
-```
-[Cliente Web / DNS]
-         │
-         ▼
-[Servidor Apache2 (Odin)]
-├── laguialinux.com       ──► /var/www/public/www.laguialinux.com
-│                             (symlink ──► /var/www/releases/www.laguialinux.com_YYYYMMDD_HHMMSS)
-├── news.laguialinux.com  ──► /var/www/public/www.news.laguialinux.com
-│                             (symlink ──► /var/www/releases/www.news.laguialinux.com_YYYYMMDD_HHMMSS)
-└── laguialinux.es        ──► Redirecciones 301 permanentes directas (Apache / Nginx)
-```
+Guía oficial para el despliegue dual del frontend estático Nuxt (`laguialinux.com` y `news.laguialinux.com`) sobre **Nginx**, sincronización periódica por **Cron** y consumo 100% dinámico de la **API REST V2** (`https://api.raupulus.dev/api/v2`).
 
 ---
 
-## 2. Variables de Entorno de Producción (GoCD en Odin)
+## 1. Arquitectura Real de Producción (Nginx Estático + API V2 + Cron)
 
-El pipeline de CI/CD inyecta las siguientes variables de entorno antes de compilar y desplegar:
+El frontend opera exclusivamente como **artefactos estáticos generados con `pnpm generate` y servidos directamente por Nginx**.
 
-### 2.1. Portal de Guías (`laguialinux.com`)
+- **Cero servidor Node.js en producción**: no existe ningún proceso Node.js, Nitro, PM2 ni contenedor backend corriendo para este frontend.
+- **Cero Apache2**: no se utiliza Apache2 ni archivos `.htaccess`. Las configuraciones oficiales del servidor web residen en [`deploy/nginx/`](../../deploy/nginx/README.md).
+- **Doble despliegue desde un mismo repositorio**: el pipeline compila y publica dos releases independientes mediante symlinks atómicos:
+  1. **Portal Principal (`laguialinux.com`)** → plataforma `laguialinux`.
+  2. **Portal de Noticias (`news.laguialinux.com`)** → plataforma `news`.
+- **Consumo 100% dinámico en cliente**: todas las portadas, listados, categorías, etiquetas, buscador, alertas CVE (< 72h) y lectores de detalle revalidan datos en vivo desde el navegador contra `https://api.raupulus.dev/api/v2` (`ETag` / `304 Not Modified` + caché SWR de 60s).
+- **Rutas nuevas sin esperar redespliegue**: Nginx resuelve rutas dinámicas nuevas mediante `try_files $uri $uri/ $uri/index.html /200.html;`, entregando el shell SPA `/200.html` que carga inmediatamente el artículo desde la API V2.
+
+```text
+[Cliente Web / Motores de Búsqueda]
+                 │
+                 ▼
+         [Servidor Nginx]
+ ├── laguialinux.com       ──► /var/www/public/www.laguialinux.com
+ │                             (symlink atómico ──► /var/www/releases/www.laguialinux.com_YYYYMMDD_HHMMSS)
+ ├── news.laguialinux.com  ──► /var/www/public/www.news.laguialinux.com
+ │                             (symlink atómico ──► /var/www/releases/www.news.laguialinux.com_YYYYMMDD_HHMMSS)
+ └── laguialinux.es        ──► VirtualHost Nginx dedicado a redirecciones 301 permanentes
+```
+
+---
+
+## 2. Variables de Entorno de Producción
+
+Las plantillas canónicas de producción están versionadas en [`.env.example.production`](../../.env.example.production) y [`.env.news.example.production`](../../.env.news.example.production).
+
+### 2.1. Portal Principal (`laguialinux.com`)
 ```ini
 NODE_ENV=production
 PATHNAME=www.laguialinux.com
@@ -43,6 +44,7 @@ NUXT_PUBLIC_PLATFORM_NAME="La Guía Linux"
 NUXT_PUBLIC_PLATFORM_TAGLINE="Portal de Guías, Tutoriales y Referencia Técnica de GNU/Linux"
 NUXT_PUBLIC_THEME_ACCENT=emerald
 NUXT_PUBLIC_API_BASE_URL=https://api.raupulus.dev/api/v2
+NUXT_PUBLIC_SEO_INDEXING=true
 NUXT_PUBLIC_FEATURES_TOOLS=true
 NUXT_PUBLIC_FEATURES_CVE_ALERTS=false
 NUXT_PUBLIC_FEATURES_KERNEL_WATCHER=false
@@ -55,75 +57,93 @@ NODE_ENV=production
 PATHNAME=www.news.laguialinux.com
 NUXT_PUBLIC_PLATFORM_SLUG=news
 NUXT_PUBLIC_PLATFORM_DOMAIN=news.laguialinux.com
-NUXT_PUBLIC_PLATFORM_NAME="La Guía Linux Noticias"
-NUXT_PUBLIC_PLATFORM_TAGLINE="Actualidad, Kernel, Distribuciones y Seguridad Open Source"
+NUXT_PUBLIC_PLATFORM_NAME="Noticias La Guía Linux"
+NUXT_PUBLIC_PLATFORM_TAGLINE="Actualidad, Distribuciones, Ciberseguridad y Open Source"
 NUXT_PUBLIC_THEME_ACCENT=orange
 NUXT_PUBLIC_API_BASE_URL=https://api.raupulus.dev/api/v2
+NUXT_PUBLIC_SEO_INDEXING=true
 NUXT_PUBLIC_FEATURES_TOOLS=false
 NUXT_PUBLIC_FEATURES_CVE_ALERTS=true
 NUXT_PUBLIC_FEATURES_KERNEL_WATCHER=true
 NUXT_PUBLIC_ADSENSE_CLIENT_ID=""
 ```
 
-> **Nota:** Variables como `HOST`, `PORT` y `NUXT_API_SECRET` se han descartado por completo al ser un despliegue puramente estático servido por Apache.
+> **Control de indexación SEO (`NUXT_PUBLIC_SEO_INDEXING`)**: En producción debe permanecer en `true` para emitir `index, follow`, `Allow: /` en `robots.txt` y enlazar `sitemap.xml`. Solo debe ponerse en `false` en entornos privados de staging.
 
 ---
 
-## 3. Pipeline de Automatización (GoCD)
+## 3. Configuración de Nginx (`deploy/nginx/`)
 
-El repositorio incluye en la carpeta `scripts/` los dos scripts estandarizados para la plantilla de Nuxt en GoCD:
+Los VirtualHosts listos para producción se encuentran en:
+- [`deploy/nginx/laguialinux.com.conf`](../../deploy/nginx/laguialinux.com.conf)
+- [`deploy/nginx/news.laguialinux.com.conf`](../../deploy/nginx/news.laguialinux.com.conf)
+- Documentación detallada de instalación Nginx: [`deploy/nginx/README.md`](../../deploy/nginx/README.md)
+
+Características clave incluidas en ambos bloques `server`:
+1. **Fallback SPA sin 404 para artículos nuevos**: `try_files $uri $uri/ $uri/index.html /200.html;` en `location /`, manteniendo `=404` estricto para activos estáticos inexistentes (`/_nuxt/`, `/assets/`, extensiones multimedia).
+2. **Página de error personalizada**: `error_page 404 /404.html;`.
+3. **Política de caché y seguridad diferenciada**:
+   - Cabeceras de seguridad (`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) repetidas explícitamente en cada bloque `location` que define `add_header` (evitando la anulación de herencia propia de Nginx).
+   - `/_nuxt/*` (con hash de compilación): `Cache-Control: public, max-age=31536000, immutable`.
+   - `*.html`: `Cache-Control: public, max-age=0, must-revalidate`.
+   - `sitemap.xml`, `feed.xml`, `atom.xml`, `*/feed.xml`, `robots.txt`, `kernel-releases.json`: `Cache-Control: public, max-age=300, must-revalidate` para servir rápidamente las actualizaciones del cron.
+4. **Redirecciones legacy SEO (301)**: redirecciones de rutas históricas de WordPress/Jekyll (`/category/*`, `/tag/*`, `/feed/`) hacia sus equivalentes limpios en Nuxt.
+
+---
+
+## 4. Pipeline de Despliegue Atómico (GoCD / CLI)
+
+Los scripts de despliegue automatizado se ubican en `scripts/`:
 
 1. **`scripts/generate_env.sh`**:
-   - Genera el archivo `.env` a partir de `.env.example.production` inyectando las variables de GoCD.
-   - Aplica permisos `ug+rw` y normaliza claves.
+   - Selecciona automáticamente `.env.news.example.production` cuando `NUXT_PUBLIC_PLATFORM_SLUG=news` (o `PATHNAME` contiene `news`) y `.env.example.production` para el portal principal.
+   - Sobrescribe las claves definidas en el entorno del agente GoCD y genera `.env`.
 2. **`scripts/deploy.sh`**:
-   - Ejecuta `pnpm install --frozen-lockfile` y `NODE_ENV=production pnpm generate`.
-   - Verifica la integridad física de `.output/public` (`index.html`, bundles JS/CSS en `_nuxt`, `sitemap.xml`).
-   - Copia la release a `/var/www/releases/${PATHNAME}_$TIMESTAMP` con `rsync`.
-   - Conmuta de forma atómica el symlink `/var/www/public/${PATHNAME}`.
-   - Ejecuta **Smoke Tests físicos en disco** (verificando `index.html`, `sitemap.xml`, `robots.txt`, `.htaccess`, subpáginas y bundles). **No realiza peticiones HTTP externas** para evitar falsos positivos con DNS o redirecciones heredadas.
-   - Si los tests fallan, realiza **rollback automático** a la release anterior.
-   - Purga releases antiguas conservando las 5 más recientes.
+   - Instala dependencias (`pnpm install --frozen-lockfile`) y genera el sitio estático (`NODE_ENV=production pnpm generate`), incluyendo `sitemap.xml`, `feed.xml`, `atom.xml`, `{category}/feed.xml`, `robots.txt` y `kernel-releases.json`.
+   - Sincroniza `.output/public/` hacia `/var/www/releases/${PATHNAME}_${TIMESTAMP}` y conmuta atómicamente el symlink `/var/www/public/${PATHNAME}`.
+   - Ejecuta **smoke tests reales en disco** verificando `index.html`, `200.html`, `404.html`, `robots.txt`, `sitemap.xml`, `feed.xml`, `atom.xml`, ausencia de `.htaccess`, ausencia de `noindex` cuando `NUXT_PUBLIC_SEO_INDEXING=true` y presencia de bundles en `_nuxt/`.
+   - Ejecuta **rollback automático** al symlink previo si falla cualquier verificación y conserva las últimas 5 releases.
 
 ---
 
-## 4. Configuración del Servidor Web (Apache2)
+## 5. Cron del Servidor: Actualización de Sitemaps, Feeds RSS, Kernel JSON y Vistas Estáticas
 
-El archivo `public/.htaccess` se compila directamente en la raíz de `.output/public/` e implementa:
-- `Options -Indexes -MultiViews`
-- `ErrorDocument 404 /404.html`
-- **Fallback SPA hacia `/200.html`** (`mod_rewrite`) para rutas dinámicas que aún no existen como archivo estático en disco (p. ej. noticias o guías creadas tras el último despliegue), excluyendo `/_nuxt/`, `/assets/` y extensiones de ficheros estáticos.
-- Cabeceras de seguridad (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
-- Caché inmutable (`max-age=31536000, immutable`) para activos con hash en `_nuxt/` y multimedia.
-- Revalidación obligatoria (`no-cache, must-revalidate`) para documentos HTML, XML y JSON.
+Para mantener perfectamente sincronizado el SEO para motores de búsqueda sin servidor Node.js residente, el repositorio incluye dos herramientas complementarias gobernadas por `scripts/cron_sync.sh`:
+
+### 5.1. Refresco Rápido XML/JSON (`--fast`, recomendado cada 20 minutos)
+Ejecuta `scripts/refresh_static_feeds.mjs` directamente sobre los directorios activos de ambos portales (`/var/www/public/www.laguialinux.com` y `/var/www/public/www.news.laguialinux.com`), paginando toda la API V2 con soporte `Retry-After` y escribiendo de forma atómica (`tmp` + `rename`):
+- `sitemap.xml` (con extensión `<news:news>` para noticias de las últimas 48h).
+- `feed.xml` (RSS 2.0 principal del portal) y `atom.xml` (Atom 1.0 principal del portal).
+- `{categoria}/feed.xml` (feeds RSS 2.0 granulares de cada categoría raíz y subcategorías activas).
+- `kernel-releases.json` (snapshot actualizado desde `kernel.org` para `KernelWatcherWidget` en `news`).
+
+### 5.2. Regeneración Completa de Vistas Prerenderizadas (`--full`, recomendado cada noche)
+Recompila ambos portales (`pnpm generate` + `deploy.sh`) bajo bloqueo `flock` para que todas las guías, entradas de blog y noticias publicadas durante el día dispongan también de su archivo HTML estático individual con OpenGraph y Schema.org JSON-LD prerenderizado en disco.
+
+### 5.3. Configuración recomendada en `/etc/cron.d/laguialinux-frontend`
+```cron
+# Actualizar sitemap.xml, feed.xml, {categoria}/feed.xml y kernel-releases.json cada 20 minutos
+*/20 * * * * www-data REPO_DIR=/opt/laguialinux-frontend API_BASE_URL=https://api.raupulus.dev/api/v2 /bin/bash /opt/laguialinux-frontend/scripts/cron_sync.sh --fast >> /var/log/laguialinux-cron.log 2>&1
+
+# Regenerar vistas HTML estáticas prerenderizadas de ambos portales cada noche a las 03:15
+15 3 * * * www-data REPO_DIR=/opt/laguialinux-frontend API_BASE_URL=https://api.raupulus.dev/api/v2 /bin/bash /opt/laguialinux-frontend/scripts/cron_sync.sh --full >> /var/log/laguialinux-cron.log 2>&1
+```
 
 ---
 
-## 5. ⚠️ Checklist Crítico Pre-Publicación Definitiva: Reactivar Indexación SEO
+## 6. Verificación Pre/Post-Despliegue
 
-Durante la fase previa de subida y pruebas en el servidor de producción/staging, la web se encuentra **estrictamente desindexada** para protegerla de motores de búsqueda.
+Antes de dar por válida cualquier release o cambio en el frontend, ejecutar contra la API V2:
 
-**ANTES DE LA PUBLICACIÓN DEFINITIVA A PRODUCCIÓN**, es de obligado cumplimiento revertir el bloqueo de indexación ejecutando estos puntos:
+```bash
+# Auditoría completa sobre el build estático + 751 tests E2E
+pnpm test
+```
 
-- [ ] **1. `nuxt.config.ts`**:
-  - Eliminar de `routeRules` la cabecera `'X-Robots-Tag': 'noindex, nofollow, noarchive, nosnippet'`.
-  - Retirar de `app.head.meta` las directivas `noindex` para `robots` y `googlebot`.
-- [ ] **2. `app.vue`**:
-  - Retirar de `useHead` las metaetiquetas `{ name: 'robots', content: 'noindex...' }` y `googlebot`.
-- [ ] **3. `server/routes/robots.txt.ts`**:
-  - Restaurar la emisión de `Allow: /` y la directiva `Sitemap: https://${domain}/sitemap.xml`.
-  - Retirar la cabecera `X-Robots-Tag: noindex...`.
-- [ ] **4. `public/robots.txt`**:
-  - Actualizar o verificar que la ruta Nitro dinámica gestione los sitemaps según el dominio.
-- [ ] **5. `composables/useSeoEngine.ts`**:
-  - Restaurar la lógica dinámica reactiva:
-    ```typescript
-    robots: () => (resolved.value.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large')
-    ```
-- [ ] **6. `pages/contacto.vue`**:
-  - Restaurar `{ name: 'robots', content: 'index, follow' }`.
-- [ ] **7. Verificación final de cabeceras en producción**:
-  - Comprobar que no existan cabeceras `X-Robots-Tag: noindex` en las respuestas servidas y que `/robots.txt` sirva el `sitemap.xml`.
+En producción, tras activar Nginx y el cron:
+1. Comprobar `https://laguialinux.com/robots.txt` y `https://news.laguialinux.com/robots.txt` (`Allow: /` y `Sitemap:` apuntando a su propio dominio).
+2. Comprobar `https://laguialinux.com/sitemap.xml` y `https://news.laguialinux.com/sitemap.xml` (código `200`, entradas dinámicas de la API V2).
+3. Comprobar una URL inexistente de prueba de artículo nuevo o navegación directa para confirmar que Nginx sirve `/200.html` en rutas SPA y `/404.html` con HTTP `404` en activos estáticos inexistentes.
 
 ---
 > Creado: 2026-10-12 · Última revisión: 2026-12-11

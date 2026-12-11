@@ -1,12 +1,16 @@
 // server/routes/sitemap.xml.ts
 import { defineEventHandler, setHeader } from 'h3'
-import { SAMPLE_GUIDES, SAMPLE_NEWS, SAMPLE_BLOG_POSTS } from '~/utils/sampleContentsData'
 
 interface SitemapUrl {
   loc: string
   lastmod?: string
   changefreq?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority?: string
+  googleNews?: {
+    publicationName: string
+    publicationDate: string
+    title: string
+  }
 }
 
 function escapeXml(unsafe: string): string {
@@ -22,30 +26,75 @@ function escapeXml(unsafe: string): string {
   })
 }
 
+async function fetchAllContents(apiBaseUrl: string, endpointPath: string): Promise<any[]> {
+  const all: any[] = []
+  let page = 1
+  let lastPage = 1
+  const sep = endpointPath.includes('?') ? '&' : '?'
+
+  while (page <= lastPage && page <= 100) {
+    const res = await $fetch<{
+      success?: boolean
+      data?: any[]
+      meta?: { last_page?: number }
+    }>(`${apiBaseUrl}${endpointPath}${sep}per_page=100&page=${page}`, {
+      timeout: 6000,
+    }).catch(() => null)
+
+    if (!res?.data || !Array.isArray(res.data) || res.data.length === 0) {
+      break
+    }
+
+    all.push(...res.data)
+    lastPage = Number(res.meta?.last_page || 1)
+    page++
+  }
+
+  return all
+}
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
   const reqHost = (event.node?.req?.headers?.host || '').split(':')[0].toLowerCase()
 
   let platformSlug = (config.public?.platformSlug as string) || 'laguialinux'
   let isNews = platformSlug === 'news'
-  let domain = (config.public?.platformDomain as string) || (isNews ? 'news.laguialinux.com' : 'laguialinux.com')
+  let domain =
+    (config.public?.platformDomain as string) ||
+    (isNews ? 'news.laguialinux.com' : 'laguialinux.com')
 
-  if (reqHost.startsWith('news.') || reqHost === 'news.laguialinux.com') {
+  if (reqHost === 'news.laguialinux.com' || reqHost.startsWith('news.')) {
     platformSlug = 'news'
     isNews = true
     domain = reqHost
-  } else if (reqHost === 'laguialinux.com' || (reqHost.includes('laguialinux') && !reqHost.includes('news'))) {
+  } else if (
+    reqHost === 'laguialinux.com' ||
+    (reqHost.includes('laguialinux') && !reqHost.includes('news'))
+  ) {
     platformSlug = 'laguialinux'
     isNews = false
     domain = reqHost
   }
+
+  // Asegurar coherencia dominio <-> plataforma durante prerender estático
+  if (isNews && domain === 'laguialinux.com') {
+    domain = 'news.laguialinux.com'
+  } else if (!isNews && domain === 'news.laguialinux.com') {
+    domain = 'laguialinux.com'
+  }
+
   const baseUrl = `https://${domain}`
-
   const nowIso = new Date().toISOString().split('T')[0]
-  const urls: SitemapUrl[] = []
+  const urlsMap = new Map<string, SitemapUrl>()
 
-  // 1. URLs Estáticas Principales
-  urls.push({
+  const addUrl = (entry: SitemapUrl) => {
+    if (!urlsMap.has(entry.loc)) {
+      urlsMap.set(entry.loc, entry)
+    }
+  }
+
+  // 1. URLs Estáticas Principales del Portal Activo
+  addUrl({
     loc: `${baseUrl}/`,
     lastmod: nowIso,
     changefreq: isNews ? 'hourly' : 'daily',
@@ -53,19 +102,19 @@ export default defineEventHandler(async (event) => {
   })
 
   if (!isNews) {
-    urls.push({
+    addUrl({
       loc: `${baseUrl}/guias`,
       lastmod: nowIso,
       changefreq: 'daily',
       priority: '0.9',
     })
-    urls.push({
+    addUrl({
       loc: `${baseUrl}/herramientas`,
       lastmod: nowIso,
       changefreq: 'monthly',
       priority: '0.8',
     })
-    urls.push({
+    addUrl({
       loc: `${baseUrl}/blog`,
       lastmod: nowIso,
       changefreq: 'weekly',
@@ -73,7 +122,6 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Páginas institucionales compartidas
   const staticPages = [
     { path: '/sobre-nosotros', changefreq: 'monthly' as const, priority: '0.5' },
     { path: '/amigos', changefreq: 'monthly' as const, priority: '0.5' },
@@ -85,7 +133,7 @@ export default defineEventHandler(async (event) => {
   ]
 
   for (const sp of staticPages) {
-    urls.push({
+    addUrl({
       loc: `${baseUrl}${sp.path}`,
       lastmod: nowIso,
       changefreq: sp.changefreq,
@@ -93,158 +141,156 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 2. Consulta a API V2 para Contenidos y Categorías
-  const apiBaseUrl = (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
+  // 2. Consulta paginada completa a API V2 (sin truncamiento a 100 ni mocks locales)
+  const apiBaseUrl = (
+    (config.public.apiBaseUrl as string) || 'http://localhost:8000/api/v2'
+  ).replace(/\/+$/, '')
 
   let apiContents: any[] = []
   let apiCategories: any[] = []
+  let apiTags: any[] = []
 
   try {
-    const [contentsRes, categoriesRes] = await Promise.all([
-      $fetch<{ success: boolean, data: any[] }>(
-        `${apiBaseUrl}/platforms/${platformSlug}/contents?per_page=100`,
-        { timeout: 2500 }
-      ).catch(() => null),
-      $fetch<{ success: boolean, data: any[] }>(
+    const [contentsList, categoriesRes, tagsRes] = await Promise.all([
+      fetchAllContents(apiBaseUrl, `/platforms/${platformSlug}/contents`),
+      $fetch<{ success?: boolean; data?: any[] }>(
         `${apiBaseUrl}/platforms/${platformSlug}/categories`,
-        { timeout: 2500 }
+        { timeout: 5000 }
+      ).catch(() => null),
+      $fetch<{ success?: boolean; data?: any[] }>(
+        `${apiBaseUrl}/platforms/${platformSlug}/tags`,
+        { timeout: 5000 }
       ).catch(() => null),
     ])
 
-    if (contentsRes?.success && Array.isArray(contentsRes.data)) {
-      apiContents = contentsRes.data
-    }
-    if (categoriesRes?.success && Array.isArray(categoriesRes.data)) {
+    apiContents = contentsList
+    if (Array.isArray(categoriesRes?.data)) {
       apiCategories = categoriesRes.data
     }
+    if (Array.isArray(tagsRes?.data)) {
+      apiTags = tagsRes.data
+    }
 
-    // Fallback de portal news hacia plataforma laguialinux (type=news) si news aún no existe o está vacía
     if (isNews && apiContents.length === 0) {
-      const fallbackContents = await $fetch<{ success: boolean, data: any[] }>(
-        `${apiBaseUrl}/platforms/laguialinux/contents?type=news&per_page=100`,
-        { timeout: 2500 }
-      ).catch(() => null)
-      if (fallbackContents?.success && Array.isArray(fallbackContents.data)) {
-        apiContents = fallbackContents.data
-      }
+      apiContents = await fetchAllContents(
+        apiBaseUrl,
+        '/platforms/laguialinux/contents?type=news'
+      )
     }
     if (isNews && apiCategories.length === 0) {
-      const fallbackCategories = await $fetch<{ success: boolean, data: any[] }>(
+      const fallbackCats = await $fetch<{ success?: boolean; data?: any[] }>(
         `${apiBaseUrl}/platforms/laguialinux/categories`,
-        { timeout: 2500 }
+        { timeout: 5000 }
       ).catch(() => null)
-      if (fallbackCategories?.success && Array.isArray(fallbackCategories.data)) {
-        apiCategories = fallbackCategories.data
+      if (Array.isArray(fallbackCats?.data)) {
+        apiCategories = fallbackCats.data
+      }
+    }
+    if (isNews && apiTags.length === 0 && apiContents.length > 0) {
+      const fallbackTags = await $fetch<{ success?: boolean; data?: any[] }>(
+        `${apiBaseUrl}/platforms/laguialinux/tags`,
+        { timeout: 5000 }
+      ).catch(() => null)
+      if (Array.isArray(fallbackTags?.data)) {
+        apiTags = fallbackTags.data
       }
     }
   } catch {
-    // API no disponible
+    // Si la API no responde temporalmente, emitir únicamente las páginas estructurales reales
   }
 
-  // 3. Procesar Categorías
-  if (apiCategories.length > 0) {
-    for (const cat of apiCategories) {
-      if (cat.slug) {
-        urls.push({
-          loc: `${baseUrl}/categoria/${cat.slug}`,
-          lastmod: nowIso,
-          changefreq: isNews ? 'daily' : 'weekly',
-          priority: '0.7',
-        })
-        if (Array.isArray(cat.subcategories)) {
-          for (const sub of cat.subcategories) {
-            if (sub.slug) {
-              urls.push({
-                loc: `${baseUrl}/categoria/${sub.slug}`,
-                lastmod: nowIso,
-                changefreq: isNews ? 'daily' : 'weekly',
-                priority: '0.6',
-              })
-            }
-          }
-        }
-      }
-    }
-  } else {
-    const defaultCategories = isNews
-      ? ['distribuciones', 'ciberseguridad', 'kernel-linux', 'hardware', 'software-libre']
-      : ['comandos', 'almacenamiento', 'redes', 'seguridad', 'optimizacion', 'software']
-    for (const slug of defaultCategories) {
-      urls.push({
-        loc: `${baseUrl}/categoria/${slug}`,
+  // 3. Categorías Raíz Reales (NUNCA emitir /categoria/{subcategoria} independientes)
+  for (const cat of apiCategories) {
+    if (cat?.slug) {
+      addUrl({
+        loc: `${baseUrl}/categoria/${cat.slug}`,
         lastmod: nowIso,
-        changefreq: 'weekly',
+        changefreq: isNews ? 'daily' : 'weekly',
         priority: '0.7',
       })
     }
   }
 
-  // 4. Procesar Contenidos Publicados
-  if (apiContents.length > 0) {
-    for (const item of apiContents) {
-      const typeSlug = item.type?.slug || ''
-      const lastMod = item.updated_at ? item.updated_at.split('T')[0] : (item.published_at ? item.published_at.split('T')[0] : nowIso)
-
-      let pathPrefix = 'guia'
-      if (isNews || typeSlug === 'news') {
-        pathPrefix = 'noticia'
-      } else if (typeSlug === 'blog') {
-        pathPrefix = 'blog'
-      }
-
-      urls.push({
-        loc: `${baseUrl}/${pathPrefix}/${item.slug}`,
-        lastmod: lastMod,
-        changefreq: isNews ? 'daily' : 'monthly',
-        priority: isNews ? '0.9' : '0.8',
+  // 4. Etiquetas Reales con Contenido Publicado
+  for (const tag of apiTags) {
+    if (tag?.slug && (tag.contents_count === undefined || Number(tag.contents_count) > 0)) {
+      addUrl({
+        loc: `${baseUrl}/etiqueta/${tag.slug}`,
+        lastmod: nowIso,
+        changefreq: 'weekly',
+        priority: '0.6',
       })
-    }
-  } else {
-    // Fallback con datasets locales
-    if (isNews) {
-      for (const n of SAMPLE_NEWS) {
-        urls.push({
-          loc: `${baseUrl}/noticia/${n.slug}`,
-          lastmod: n.updated_at ? n.updated_at.split('T')[0] : nowIso,
-          changefreq: 'daily',
-          priority: '0.9',
-        })
-      }
-    } else {
-      for (const g of SAMPLE_GUIDES) {
-        urls.push({
-          loc: `${baseUrl}/guia/${g.slug}`,
-          lastmod: g.updated_at ? g.updated_at.split('T')[0] : nowIso,
-          changefreq: 'weekly',
-          priority: '0.8',
-        })
-      }
-      for (const b of SAMPLE_BLOG_POSTS) {
-        urls.push({
-          loc: `${baseUrl}/blog/${b.slug}`,
-          lastmod: b.updated_at ? b.updated_at.split('T')[0] : nowIso,
-          changefreq: 'monthly',
-          priority: '0.7',
-        })
-      }
     }
   }
 
-  // 5. Construcción del XML
-  const xmlEntries = urls.map(u => `  <url>
-    <loc>${escapeXml(u.loc)}</loc>
-    ${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}
-    ${u.changefreq ? `<changefreq>${u.changefreq}</changefreq>` : ''}
-    ${u.priority ? `<priority>${u.priority}</priority>` : ''}
-  </url>`).join('\n')
+  // 5. Contenidos Publicados (aislamiento canónico estricto entre laguialinux.com y news.laguialinux.com)
+  const newsCutoffMs = Date.now() - 48 * 60 * 60 * 1000
+  let hasGoogleNewsEntries = false
+
+  for (const item of apiContents) {
+    if (!item?.slug) continue
+    if (item.visibility && item.visibility.sitemap === false) continue
+
+    const typeSlug = String(item.type?.slug || (isNews ? 'news' : 'guide')).toLowerCase()
+    if (isNews && typeSlug !== 'news') continue
+    if (!isNews && typeSlug === 'news') continue
+
+    const rawDate = item.updated_at || item.published_at
+    const lastMod = typeof rawDate === 'string' && rawDate.includes('T')
+      ? rawDate.split('T')[0]
+      : nowIso
+
+    const pathPrefix = isNews ? 'noticia' : typeSlug === 'blog' ? 'blog' : 'guia'
+
+    let googleNews: SitemapUrl['googleNews'] | undefined
+    if (
+      isNews &&
+      item.published_at &&
+      item.visibility?.sitemap_news !== false
+    ) {
+      const pubTime = Date.parse(item.published_at)
+      if (Number.isFinite(pubTime) && pubTime >= newsCutoffMs) {
+        hasGoogleNewsEntries = true
+        googleNews = {
+          publicationName: 'Noticias La Guía Linux',
+          publicationDate: new Date(pubTime).toISOString(),
+          title: String(item.title || ''),
+        }
+      }
+    }
+
+    addUrl({
+      loc: `${baseUrl}/${pathPrefix}/${item.slug}`,
+      lastmod: lastMod,
+      changefreq: isNews ? 'daily' : 'weekly',
+      priority: isNews ? '0.9' : '0.8',
+      googleNews,
+    })
+  }
+
+  // 6. Construcción del XML Sitemap 0.9 (+ extensión Google News cuando hay noticias < 48h)
+  const xmlEntries = Array.from(urlsMap.values())
+    .map((u) => {
+      const newsXml = u.googleNews
+        ? `\n    <news:news>\n      <news:publication>\n        <news:name>${escapeXml(u.googleNews.publicationName)}</news:name>\n        <news:language>es</news:language>\n      </news:publication>\n      <news:publication_date>${escapeXml(u.googleNews.publicationDate)}</news:publication_date>\n      <news:title>${escapeXml(u.googleNews.title)}</news:title>\n    </news:news>`
+        : ''
+      return `  <url>
+    <loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `\n    <lastmod>${u.lastmod}</lastmod>` : ''}${u.changefreq ? `\n    <changefreq>${u.changefreq}</changefreq>` : ''}${u.priority ? `\n    <priority>${u.priority}</priority>` : ''}${newsXml}
+  </url>`
+    })
+    .join('\n')
+
+  const urlsetAttrs = hasGoogleNewsEntries
+    ? 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"'
+    : 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
 
   const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset ${urlsetAttrs}>
 ${xmlEntries}
 </urlset>`
 
   setHeader(event, 'Content-Type', 'application/xml; charset=utf-8')
-  setHeader(event, 'Cache-Control', 'public, max-age=3600, s-maxage=3600')
+  setHeader(event, 'Cache-Control', 'public, max-age=1800, s-maxage=1800')
 
   return xmlContent
 })

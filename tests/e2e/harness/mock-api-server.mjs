@@ -961,8 +961,8 @@ export class MockApiServer {
         slug: 'cve-2024-6387-regresshion',
         type: { id: 4, slug: 'news', name: 'Noticia' },
         excerpt: 'Vulnerabilidad crítica en sshd basada en condición de carrera de señales que permite a atacantes remotos obtener privilegios de root.',
-        published_at: '2026-10-08T08:00:00.000000Z',
-        updated_at: '2026-10-08T10:00:00.000000Z',
+        published_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+        updated_at: new Date(Date.now() - 1 * 3600 * 1000).toISOString(),
         views_count: 3200,
         author: {
           name: 'Raúl Caro Pastorino',

@@ -1,22 +1,20 @@
 <!-- pages/amigos.vue -->
 <script setup lang="ts">
-const { platform } = usePlatform()
+const { platform, isNews } = usePlatform()
 
-const title = computed(() => `Enlaces Amigos del Open Source · Directorio Comunitario · ${platform.value.name}`)
-const description = 'Directorio seleccionado de 18 proyectos amigos: blogs técnicos, podcasts libres, canales de difusión y asociaciones del software libre y Linux en español.'
+const description =
+  'Directorio seleccionado de 18 proyectos amigos: blogs técnicos, podcasts libres, canales de difusión y asociaciones del software libre y GNU/Linux en español.'
 
-useHead({
-  title: title.value,
-  meta: [
-    { name: 'description', content: description },
-    { property: 'og:title', content: title.value },
-    { property: 'og:description', content: description },
-    { property: 'og:type', content: 'website' },
+useSeoEngine(() => ({
+  title: 'Enlaces Amigos del Open Source · Directorio Comunitario',
+  description,
+  canonicalUrl: `https://${platform.value.domain}/amigos`,
+  imageUrl: '/assets/img/covers/cover_amigos.webp',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Enlaces Amigos', url: '/amigos' },
   ],
-  link: [
-    { rel: 'canonical', href: `https://${platform.value.domain}/amigos` },
-  ],
-})
+}))
 
 interface FriendProject {
   id: number
@@ -109,7 +107,7 @@ const allProjects: FriendProject[] = [
     badge: 'Homelab & Cloud',
     badgeColor: 'amber',
     domain: 'mosqueteroweb.es',
-    url: 'https://mosquetero.web',
+    url: 'https://mosqueteroweb.es',
     description: 'Podcast especializado en administración de servidores caseros (homelab), virtualización con Proxmox, contenedores Docker, redes, NAS y servicios auto-alojados.',
     tags: ['#homelab', '#docker', '#proxmox'],
     keywords: 'mosqueteroweb podcast sysadmin homelab docker proxmox servidores',
@@ -162,8 +160,8 @@ const allProjects: FriendProject[] = [
     categoryLabel: 'Canal YouTube',
     badge: 'Reviews & UI',
     badgeColor: 'rose',
-    domain: 'youtube.com',
-    url: 'https://www.youtube.com',
+    domain: 'youtube.com/@ElPinguinoMario',
+    url: 'https://www.youtube.com/@ElPinguinoMario',
     description: 'Análisis visuales de entornos de escritorio (GNOME, KDE Plasma, XFCE), revisiones de distribuciones emergentes y comparativas de rendimiento para usuarios.',
     tags: ['#escritorios', '#kde', '#gnome'],
     keywords: 'el pinguino tech youtube reviews escritorios linux software',
@@ -331,7 +329,10 @@ const filteredProjects = computed(() => {
       <div class="shrink-0">
         <NuxtLink
           to="/contacto"
-          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-950/50 transition-all cursor-pointer"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-bold text-xs shadow-lg transition-all cursor-pointer"
+          :class="isNews
+            ? 'bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 shadow-orange-950/50'
+            : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-950/50'"
         >
           <Icon name="lucide:plus" class="w-4 h-4" />
           <span>Proponer un Proyecto Amigo</span>
@@ -343,17 +344,20 @@ const filteredProjects = computed(() => {
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div class="relative w-full sm:w-80">
-          <Icon name="lucide:search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
+          <Icon name="lucide:search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <label for="friends-search-input" class="sr-only">Buscar proyecto amigo por nombre, tema o tecnología</label>
           <input
+            id="friends-search-input"
             v-model="searchQuery"
-            type="text"
+            type="search"
             placeholder="Buscar por nombre, tema o tecnología..."
-            class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 transition-colors font-sans"
+            class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none transition-colors font-sans"
+            :class="isNews ? 'focus:border-orange-500' : 'focus:border-emerald-500'"
           >
         </div>
 
         <div class="text-xs font-mono text-slate-400 self-end sm:self-center">
-          Mostrando <span class="font-bold text-emerald-400">{{ filteredProjects.length }}</span> proyectos recomendados
+          Mostrando <span class="font-bold" :class="isNews ? 'text-orange-400' : 'text-emerald-400'">{{ filteredProjects.length }}</span> proyectos recomendados
         </div>
       </div>
 
@@ -365,7 +369,7 @@ const filteredProjects = computed(() => {
           type="button"
           class="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer"
           :class="selectedCategory === cat.id
-            ? 'bg-emerald-500 text-slate-950 shadow font-bold'
+            ? (isNews ? 'bg-orange-500 text-slate-950 shadow font-bold' : 'bg-emerald-500 text-slate-950 shadow font-bold')
             : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'"
           @click="selectedCategory = cat.id"
         >

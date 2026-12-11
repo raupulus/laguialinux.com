@@ -1,6 +1,6 @@
 # Módulo: Cliente API REST V2 (`api-client`)
 
-> **Ruta del código**: [`composables/useApiClient.ts`](../../composables/useApiClient.ts)  
+> **Ruta del código**: [`composables/useApiClient.ts`](../../composables/useApiClient.ts), [`utils/asyncDataFallback.ts`](../../utils/asyncDataFallback.ts)  
 > **Estado**: `Activo`
 
 ---
@@ -8,16 +8,17 @@
 ## 1. Qué hace y qué NO hace
 
 ### Qué hace
-- Provee métodos fuertemente tipados para consultar los endpoints públicos de la API V2 de Laravel (`/api/v2`) directamente desde el cliente y durante el prerenderizado.
-- Resuelve dinámicamente la URL base y el slug de la plataforma a través de `usePlatform()` (permitiendo override opcional por petición mediante `platformSlug`).
-- Implementa motor condicional `ETag` / `If-None-Match` con manejo transparente de `HTTP 304 Not Modified` y caché cliente SWR (memoria reactiva + `sessionStorage`, TTL 60s).
-- Normaliza errores HTTP, de red y rate limiting (`429` + `Retry-After`) en instancias tipadas `ApiError`.
-- Aplica fallback transparente para el portal `news`: si `/platforms/news/...` responde `404` o sin datos, consulta automáticamente `/platforms/laguialinux/...` filtrando por `type=news`.
+- Provee métodos fuertemente tipados para consultar todos los endpoints públicos de la API REST V2 (`/api/v2`) tanto en cliente como durante la generación estática (`pnpm generate`).
+- Resuelve dinámicamente el `platform_id` numérico real (`resolvePlatformId()`) consultando y cacheando `GET /platforms/{slug}` (evitando IDs hardcodeados al enviar contacto o suscripciones a newsletter).
+- Implementa validación condicional `ETag` / `If-None-Match` con soporte `HTTP 304 Not Modified` y caché cliente SWR (memoria + `sessionStorage`, TTL 60s).
+- Durante el proceso de compilación SSR/SSG (`import.meta.server`), mantiene caché en memoria (`serverProcessGetCache`, TTL 5 min), deduplica peticiones GET concurrentes (`inflightGetRequests`) y reintenta automáticamente ante `HTTP 429` respetando la cabecera `Retry-After` para no saturar el límite de `300 req/min` de la API V2.
+- Aplica fallback multi-tenant transparente para `news`: si `/platforms/news/...` responde `404` o vacío, consulta `/platforms/laguialinux/...` filtrando por `type=news`.
+- Normaliza cualquier fallo HTTP o de red en instancias tipadas `ApiError`.
+- Preserva de forma resiliente los payloads prerenderizados/hidratados (`nuxtApp.payload.data`, `nuxtApp.static.data` desde `_payload.json` y almacén de instantáneas `WeakMap` frente a `purgeCachedData`) mediante [`utils/asyncDataFallback.ts`](../../utils/asyncDataFallback.ts) (`waitForHydrationComplete`, `rememberPreservedAsyncData`, `resolveAsyncDataErrorFallback`) cuando la revalidación en cliente (`onMounted -> refresh()`) sufre errores transitorios de red, CORS (`status === 0`), `429` o `5xx` (`status !== 404`), limpiando el recurso y emitiendo `404` exclusivamente cuando la API confirma `HTTP 404`.
 
 ### Qué NO hace
-- NO gestiona autenticación de usuarios (todos los endpoints consumidos son 100% públicos).
-- NO almacena estado global persistente (delega en Pinia o en los composables consumidores).
-- NO altera el payload devuelto por el servidor (respeta el envelope `{ success, data, meta }`).
+- NO contiene ni utiliza datasets estáticos ni mocks de respaldo.
+- NO gestiona sesiones privadas de administración (consume exclusivamente la API pública V2).
 
 ---
 
@@ -42,15 +43,23 @@ export interface ApiPaginatedResponse<T> extends ApiResponse<T[]> {
 
 ## 3. Flujos principales
 
-1. **Consulta de colección**: `getContents({ category: 'comandos', page: 1 })` ejecuta `useFetch` contra `${baseUrl}/platforms/${slug}/contents?category=comandos&page=1`.
-2. **Re-ejecución reactiva**: Al mutar una propiedad reactiva del query (ej. `currentPage.value++`), `useFetch` detecta el cambio vía `watch` y actualiza `data`.
-3. **Manejo de errores**: Las respuestas no 2xx retornan el objeto de error de `useFetch` conteniendo el payload `{ success: false, message, errors }`.
+1. **Lectura con revalidación cliente (`onMounted(() => refresh())`)**:
+   - `waitForHydrationComplete(nuxtApp)` aguarda la resolución de `<Suspense>` (`app:suspense:resolve`, `nuxtApp.isHydrating === false`) antes de disparar `refresh()` en `onMounted`, evitando el cortocircuito interno de Nuxt 4 durante la hidratación inicial.
+   - Si existe entrada fresca (< 60s) en caché SWR y no se fuerza `skipCache`, devuelve instantáneamente el payload cacheado.
+   - Si existe `ETag` previo, envía `If-None-Match` y ante `304 Not Modified` renueva el TTL reutilizando el payload sin transferir cuerpo (y si el navegador recibe `304` sin cuerpo en `sessionStorage`, `isUnmodifiedEmptyResponse()` conserva el payload hidratado de `useAsyncData`).
+   - `rememberPreservedAsyncData()` mantiene una instantánea por clave en un `WeakMap` ligado a `nuxtApp` para resistir la limpieza `purgeCachedData` al alternar filtros o paginación sin conexión.
+   - Si la petición en cliente falla por red/CORS/`429`/`5xx`, `resolveAsyncDataErrorFallback()` devuelve el payload hidratado válido asociado a esa misma clave evitando páginas en blanco o falsos `404`; solo un `HTTP 404` real purga el payload (`purgePreservedAsyncData()`) y muestra la vista `404`.
+2. **Prerenderizado estático masivo (`pnpm generate`)**:
+   - Peticiones repetidas a `/categories`, `/tags`, `/platforms/{slug}` o listados durante el prerenderizado de >1.100 rutas reutilizan `serverProcessGetCache` y `inflightGetRequests`, reduciendo drásticamente el volumen de llamadas HTTP contra la API V2.
+3. **Mutaciones (`postContact`, `postNewsletterSubscription`)**:
+   - `postNewsletterSubscription` resuelve automáticamente `platform_id` mediante `resolvePlatformId()` si no se pasa explícitamente e incluye `privacy_accepted: true` requerido por el FormRequest del backend V2.
 
 ---
 
 ## 4. Puntos de entrada
 
 - `getPlatformInfo(options?)`
+- `resolvePlatformId(platformSlug?)`
 - `getCategories(options?)`
 - `getTags(options?)`
 - `getContents(params?, options?)`
@@ -60,6 +69,7 @@ export interface ApiPaginatedResponse<T> extends ApiResponse<T[]> {
 - `postContact(payload, options?)`
 - `postNewsletterSubscription(payload, options?)`
 - `confirmNewsletter(token, options?)`
+- `resendNewsletterVerification(email, options?)`
 - `unsubscribeNewsletter(token, options?)`
 - `clearCache(prefix?)`
 
@@ -71,32 +81,34 @@ export interface ApiPaginatedResponse<T> extends ApiResponse<T[]> {
   - `composables/usePlatform.ts`
   - `types/` (`api.ts`, `platform.ts`, `category.ts`, `tag.ts`, `content.ts`)
 - **Hacia afuera**:
-  - Componentes de navegación, listados y vistas de lectura.
+  - Todas las páginas (`pages/**`) y componentes con datos dinámicos (`CategoryMenu`, `SearchModal`, `CveAlertBanner`, `AppFooter`, `HomeGuides`, `HomeNews`).
 
 ---
 
 ## 6. Configuración
 
-Depende de la variable inyectada en `usePlatform`:
-- `NUXT_PUBLIC_API_BASE_URL` (ej. `http://localhost:8000/api/v2`).
+- `NUXT_PUBLIC_API_BASE_URL` (`http://localhost:8000/api/v2` en desarrollo; `https://api.raupulus.dev/api/v2` en producción).
+- `NUXT_PUBLIC_PLATFORM_SLUG` (`laguialinux` o `news`).
 
 ---
 
 ## 7. Trampas conocidas
 
-- Los parámetros pasados a `getContents` deben envolverse en referencias o getters computados si se desea que un cambio de página o filtro reactive automáticamente la petición sin invocar el método de nuevo manualmente.
+- En producción (estático sobre Nginx), las peticiones cliente salen directamente del navegador hacia `https://api.raupulus.dev/api/v2`, por lo que ambos orígenes (`https://laguialinux.com` y `https://news.laguialinux.com`) deben mantenerse habilitados en la política CORS del backend Laravel.
 
 ---
 
 ## 8. Tests que lo cubren
 
-- `⚠️ sin verificar` (Pendiente integración de mocks HTTP con MSW o Vitest).
+- [x] `tests/production-audit.mjs` (Suite 3: verificación en vivo contra `http://localhost:8000/api/v2` de plataformas reales `id=2`/`id=5`, paginación >100 ítems, `ETag` -> `304 Not Modified`, validación `POST /newsletter/subscriptions` con `privacy_accepted` y detalle con bloques Editor.js/taxonomías).
+- [x] `tests/stress/runner.mjs` (`api-client-stress.mjs`, `adversarial-edge-cases.mjs`, `challenger-deep-stress.mjs`: 52 pruebas adversariales de ETag/304, cuota `sessionStorage`, aislamiento multi-tenant y `AbortSignal`).
+- [x] `tests/e2e/tier1-features/f06-api-client-etag-304-swr.mjs` a `f11-api-client-endpoints.mjs`.
 
 ---
 
 ## 9. Pendiente real
 
-- [ ] Añadir soporte para cabecera `If-None-Match` manual en peticiones cliente cuando se implemente caché local en IndexedDB.
+- Ninguno bloqueante en el estado actual.
 
 ---
 > Creado: 2026-10-12 · Última revisión: 2026-12-11

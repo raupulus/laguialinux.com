@@ -8,13 +8,19 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlatform } from '~/composables/usePlatform'
 import { useApiClient } from '~/composables/useApiClient'
-import { SAMPLE_GUIDES, SAMPLE_NEWS } from '~/utils/sampleContentsData'
+import {
+  estimateReadingLabel,
+  extractPrimaryCategory,
+  isExternalHref,
+  resolveContentHref,
+} from '~/utils/contentRouting'
+import { formatDate } from '~/utils/formatters'
 import type { CategoryResource } from '~/types'
 
 const route = useRoute()
 const router = useRouter()
-const { platform, isGuides, isNews } = usePlatform()
-const { getContents, getCategories } = useApiClient()
+const { platform, isNews } = usePlatform()
+const { getContents, getCategories, getPlatformInfo, getTags } = useApiClient()
 
 // =============================================================================
 // Parámetros sincronizados con URL Query
@@ -24,7 +30,7 @@ const localInput = ref<string>(searchQuery.value)
 const selectedType = ref<string>((route.query.tipo as string) || '')
 const selectedCategory = ref<string>((route.query.categoria as string) || '')
 const selectedSort = ref<string>((route.query.sort as string) || '-published_at')
-const currentPage = ref<number>(parseInt((route.query.page as string) || '1', 10) || 1)
+const currentPage = ref<number>(Math.max(1, parseInt((route.query.page as string) || '1', 10) || 1))
 
 const PER_PAGE = 12
 const isLoading = ref(false)
@@ -32,60 +38,72 @@ const isOffline = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 // =============================================================================
-// Metadatos SEO
+// Metadatos SEO (las páginas de búsqueda interna llevan noindex, follow)
 // =============================================================================
-useHead({
-  title: computed(() =>
-    searchQuery.value
-      ? `Búsqueda: "${searchQuery.value}" · ${platform.value.name}`
-      : `Buscador Global de Contenidos · ${platform.value.name}`
-  ),
-  meta: [
-    {
-      name: 'description',
-      content: `Resultados de búsqueda en ${platform.value.name}: guías técnicas, comandos de terminal, tutoriales y noticias de Linux.`,
-    },
-    { name: 'robots', content: 'noindex, follow' },
+useSeoEngine(() => ({
+  title: searchQuery.value
+    ? `Búsqueda: "${searchQuery.value}"`
+    : 'Buscador Global de Contenidos',
+  description: `Resultados de búsqueda en ${platform.value.name}: guías técnicas, comandos de terminal, tutoriales y noticias de GNU/Linux.`,
+  canonicalUrl: `https://${platform.value.domain}/buscar`,
+  robotsDirective: platform.value.seoIndexing ? 'noindex, follow' : 'noindex, nofollow',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Búsqueda global', url: '/buscar' },
   ],
-})
+}))
 
 // =============================================================================
-// Carga de Categorías para el filtro
+// Carga dinámica de Categorías, Tipos reales y Etiquetas sugeridas desde API V2
 // =============================================================================
 const categories = ref<CategoryResource[]>([])
+const apiTypes = ref<Array<{ slug: string; name: string }>>([])
+const suggestedTopics = ref<string[]>([])
 
-const fetchCategories = async () => {
-  try {
-    const res = await getCategories()
-    if (res && res.data) {
-      categories.value = res.data
+const fetchFacets = async () => {
+  const [catsRes, infoRes, tagsRes] = await Promise.allSettled([
+    getCategories(),
+    getPlatformInfo(),
+    getTags(),
+  ])
+
+  if (catsRes.status === 'fulfilled' && Array.isArray(catsRes.value?.data)) {
+    categories.value = catsRes.value.data
+  }
+
+  if (infoRes.status === 'fulfilled') {
+    const rawTypes = (infoRes.value?.data as any)?.contents?.types
+    if (Array.isArray(rawTypes) && rawTypes.length > 0) {
+      apiTypes.value = rawTypes
+        .filter((t: any) => t?.slug && t?.name && (isNews.value ? t.slug === 'news' : t.slug !== 'news'))
+        .map((t: any) => ({ slug: String(t.slug), name: String(t.name) }))
     }
-  } catch {
-    // Si falla, extraer categorías únicas de los datos de muestra
-    const uniqueCats = new Map<string, string>()
-    SAMPLE_GUIDES.forEach((g) => uniqueCats.set(g.categorySlug, g.categoryName))
-    SAMPLE_NEWS.forEach((n) => uniqueCats.set(n.categorySlug, n.categoryName))
-    categories.value = Array.from(uniqueCats.entries()).map(([slug, name]) => ({
-      id: Math.random(),
-      slug,
-      name,
-      description: null,
-      parent_id: null,
-      order: 1,
-      is_active: true,
-      children: [],
-    }))
+  }
+
+  if (tagsRes.status === 'fulfilled' && Array.isArray(tagsRes.value?.data)) {
+    suggestedTopics.value = tagsRes.value.data
+      .filter((t: any) => t?.name || t?.slug)
+      .slice(0, 8)
+      .map((t: any) => String(t.slug || t.name))
   }
 }
 
-// Tipos de contenido según plataforma
-const contentTypes = computed(() => [
-  { slug: '', name: 'Todos los tipos' },
-  { slug: 'guide', name: 'Guías y Tutoriales' },
-  { slug: 'command', name: 'Comandos CLI' },
-  { slug: 'news', name: 'Noticias' },
-  { slug: 'project', name: 'Herramientas y Proyectos' },
-])
+const contentTypes = computed(() => {
+  if (apiTypes.value.length > 0) {
+    return [{ slug: '', name: 'Todos los tipos' }, ...apiTypes.value]
+  }
+  return isNews.value
+    ? [
+        { slug: '', name: 'Todos los tipos' },
+        { slug: 'news', name: 'Noticias' },
+      ]
+    : [
+        { slug: '', name: 'Todos los tipos' },
+        { slug: 'guide', name: 'Guías' },
+        { slug: 'blog', name: 'Blog' },
+        { slug: 'project', name: 'Proyectos' },
+      ]
+})
 
 // =============================================================================
 // Sincronización segura de URL
@@ -104,7 +122,6 @@ const updateUrlQuery = () => {
   })
 }
 
-// Control del input con debounce de 300ms
 const onSearchInput = (val: string) => {
   localInput.value = val
   if (debounceTimer) clearTimeout(debounceTimer)
@@ -160,7 +177,7 @@ const resetAllFilters = () => {
 }
 
 // =============================================================================
-// Motor de Búsqueda y Resultados (API con Fallback Offline)
+// Motor de Búsqueda 100% conectado a la API V2
 // =============================================================================
 const totalItems = ref(0)
 const totalPages = computed(() => Math.max(1, Math.ceil(totalItems.value / PER_PAGE)))
@@ -172,14 +189,12 @@ const searchResults = ref<Array<{
   excerpt: string
   type: string
   typeSlug: string
-  categorySlug: string
   categoryName: string
-  published_at?: string
-  views_count?: number
-  readingTime?: string
-  commandSnippet?: string
+  published_at?: string | null
+  views_count: number
+  readingTime: string
   url: string
-  tagsList?: string[]
+  external: boolean
 }>>([])
 
 const executeQuery = async () => {
@@ -194,115 +209,51 @@ const executeQuery = async () => {
     }
     if (searchQuery.value) params.q = searchQuery.value
     if (selectedCategory.value) params.category = selectedCategory.value
-    if (selectedType.value) params.type = selectedType.value
+    if (isNews.value) {
+      params.type = 'news'
+    } else if (selectedType.value) {
+      params.type = selectedType.value
+    }
 
     const res = await getContents(params)
 
-    if (res && res.data) {
-      searchResults.value = res.data.map((item: any) => {
+    if (res && Array.isArray(res.data)) {
+      const mapped = res.data.map((item: any) => {
         const typeSlug = item.type?.slug || (isNews.value ? 'news' : 'guide')
-        const isNewsItem = typeSlug === 'news' || platform.value.slug === 'news'
-        const targetUrl = isNewsItem ? `/noticia/${item.slug}` : `/guia/${item.slug}`
+        const targetUrl = resolveContentHref(item, platform.value.slug)
+        const primaryCat = extractPrimaryCategory(item)
 
         return {
           id: item.id,
           title: item.title,
           slug: item.slug,
-          excerpt: item.excerpt || '',
-          type: item.type?.name || (isNewsItem ? 'Noticia' : 'Guía'),
+          excerpt: item.excerpt || item.seo_description || '',
+          type: item.type?.name || (typeSlug === 'news' ? 'Noticia' : 'Guía'),
           typeSlug,
-          categorySlug: item.category?.slug || 'general',
-          categoryName: item.category?.name || 'General',
+          categoryName: primaryCat?.name || '',
           published_at: item.published_at,
-          views_count: item.views_count,
-          readingTime: item.readingTime || '5 min',
-          commandSnippet: item.commandSnippet,
+          views_count: item.views_count ?? 0,
+          readingTime: estimateReadingLabel(item),
           url: targetUrl,
-          tagsList: item.tagsList || [],
+          external: isExternalHref(targetUrl),
         }
       })
+      if (selectedSort.value === '-views_count') {
+        mapped.sort((a, b) => Number(b.views_count || 0) - Number(a.views_count || 0))
+      }
+      searchResults.value = mapped
       totalItems.value = res.meta?.total ?? res.data.length
     } else {
-      executeLocalSearch()
+      searchResults.value = []
+      totalItems.value = 0
     }
   } catch {
     isOffline.value = true
-    executeLocalSearch()
+    searchResults.value = []
+    totalItems.value = 0
   } finally {
     isLoading.value = false
   }
-}
-
-// Búsqueda en memoria de muestra
-const executeLocalSearch = () => {
-  const q = searchQuery.value.toLowerCase()
-  let pool: any[] = []
-
-  // Combinar guías y noticias
-  pool = [
-    ...SAMPLE_GUIDES.map((g) => ({
-      ...g,
-      typeSlug: g.type?.slug || 'guide',
-      url: `/guia/${g.slug}`,
-    })),
-    ...SAMPLE_NEWS.map((n) => ({
-      ...n,
-      typeSlug: 'news',
-      type: { name: 'Noticia', slug: 'news' },
-      url: `/noticia/${n.slug}`,
-      tagsList: [n.categorySlug],
-    })),
-  ]
-
-  // Filtro de texto
-  if (q) {
-    pool = pool.filter((item) => {
-      const matchTitle = item.title.toLowerCase().includes(q)
-      const matchExcerpt = (item.excerpt || '').toLowerCase().includes(q)
-      const matchCategory = item.categoryName.toLowerCase().includes(q)
-      const matchTags = (item.tagsList || []).some((t: string) => t.toLowerCase().includes(q))
-      const matchCmd = (item.commandSnippet || '').toLowerCase().includes(q)
-      return matchTitle || matchExcerpt || matchCategory || matchTags || matchCmd
-    })
-  }
-
-  // Filtro de Tipo
-  if (selectedType.value) {
-    pool = pool.filter((item) => item.typeSlug === selectedType.value)
-  }
-
-  // Filtro de Categoría
-  if (selectedCategory.value) {
-    pool = pool.filter((item) => item.categorySlug === selectedCategory.value)
-  }
-
-  // Ordenación
-  if (selectedSort.value === '-published_at') {
-    pool.sort((a, b) => new Date(b.published_at || 0).getTime() - new Date(a.published_at || 0).getTime())
-  } else if (selectedSort.value === '-views_count') {
-    pool.sort((a, b) => (b.views_count || 0) - (a.views_count || 0))
-  } else if (selectedSort.value === 'title') {
-    pool.sort((a, b) => a.title.localeCompare(b.title))
-  }
-
-  totalItems.value = pool.length
-  const start = (currentPage.value - 1) * PER_PAGE
-  searchResults.value = pool.slice(start, start + PER_PAGE).map((item) => ({
-    id: item.id,
-    title: item.title,
-    slug: item.slug,
-    excerpt: item.excerpt || '',
-    type: item.type?.name || (item.typeSlug === 'news' ? 'Noticia' : 'Guía'),
-    typeSlug: item.typeSlug,
-    categorySlug: item.categorySlug,
-    categoryName: item.categoryName,
-    published_at: item.published_at,
-    views_count: item.views_count,
-    readingTime: item.readingTime || '5 min',
-    commandSnippet: item.commandSnippet,
-    url: item.url,
-    tagsList: item.tagsList || [],
-  }))
 }
 
 const escapeHtml = (str: string) => {
@@ -314,7 +265,6 @@ const escapeHtml = (str: string) => {
     .replace(/'/g, '&#039;')
 }
 
-// Resaltador visual de coincidencia
 const highlightMatch = (text: string, query: string) => {
   if (!text) return ''
   const escapedText = escapeHtml(text)
@@ -327,7 +277,6 @@ const highlightMatch = (text: string, query: string) => {
   return escapedText.replace(regex, `<mark class="${accentClass}">$1</mark>`)
 }
 
-// Observar cambios en parámetros de ruta
 watch(
   () => route.query,
   () => {
@@ -336,13 +285,13 @@ watch(
     selectedType.value = (route.query.tipo as string) || ''
     selectedCategory.value = (route.query.categoria as string) || ''
     selectedSort.value = (route.query.sort as string) || '-published_at'
-    currentPage.value = parseInt((route.query.page as string) || '1', 10) || 1
+    currentPage.value = Math.max(1, parseInt((route.query.page as string) || '1', 10) || 1)
     executeQuery()
   }
 )
 
 onMounted(() => {
-  fetchCategories()
+  fetchFacets()
   executeQuery()
 })
 </script>
@@ -351,11 +300,11 @@ onMounted(() => {
   <div class="max-w-7xl mx-auto px-4 lg:px-8 py-8 space-y-8">
 
     <!-- 1. BREADCRUMBS -->
-    <nav class="flex items-center gap-2 text-xs font-mono text-slate-400" aria-label="Miga de pan">
+    <nav class="flex items-center gap-2 text-xs font-mono text-slate-400" aria-label="Ruta de navegación">
       <NuxtLink to="/" class="hover:text-white transition-colors">Inicio</NuxtLink>
-      <span>/</span>
+      <span aria-hidden="true">/</span>
       <span class="text-slate-200 font-semibold">Búsqueda global</span>
-      <span v-if="searchQuery" class="text-slate-500 font-normal">/ "{{ searchQuery }}"</span>
+      <span v-if="searchQuery" class="text-slate-400 font-normal">/ "{{ searchQuery }}"</span>
     </nav>
 
     <!-- 2. HERO BUSCADOR PRINCIPAL -->
@@ -367,14 +316,14 @@ onMounted(() => {
             : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'"
         >
           <Icon name="lucide:search" class="w-3.5 h-3.5" />
-          <span>Motor de Búsqueda de La Guía Linux</span>
+          <span>Motor de Búsqueda · {{ platform.name }}</span>
         </div>
 
         <h1 class="text-2xl sm:text-4xl font-black font-heading text-white tracking-tight">
           Explora comandos, tutoriales y noticias
         </h1>
         <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-          Encuentra soluciones inmediatas para administración de sistemas Linux, seguridad, optimización y almacenamiento.
+          Encuentra soluciones inmediatas para administración de sistemas GNU/Linux, seguridad, optimización y almacenamiento.
         </p>
       </div>
 
@@ -383,13 +332,15 @@ onMounted(() => {
         <div class="relative flex items-center">
           <Icon
             name="lucide:search"
-            class="absolute left-4 w-5 h-5 text-slate-500"
+            class="absolute left-4 w-5 h-5"
             :class="isNews ? 'text-orange-400' : 'text-emerald-400'"
           />
+          <label for="global-search-input" class="sr-only">Término de búsqueda</label>
           <input
+            id="global-search-input"
             v-model="localInput"
-            type="text"
-            placeholder="Escribe lo que necesitas (ej. chmod, particionar disco, kernel 6.12, systemd)..."
+            type="search"
+            placeholder="Escribe lo que necesitas (ej. chmod, particionar disco, systemd, openssh, btrfs)..."
             class="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 pl-12 pr-12 text-sm sm:text-base text-slate-100 placeholder-slate-400 focus:outline-none transition-all shadow-inner"
             :class="isNews
               ? 'focus:border-orange-500 focus:ring-1 focus:ring-orange-500'
@@ -409,6 +360,7 @@ onMounted(() => {
               v-else-if="localInput"
               type="button"
               @click="clearSearch"
+              aria-label="Borrar texto de búsqueda"
               class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               title="Borrar texto"
             >
@@ -419,8 +371,8 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 4. BARRA DE FILTROS Y FACETAS -->
-    <section class="rounded-2xl border border-slate-800 bg-slate-950/80 p-5 space-y-4 shadow-xl backdrop-blur-sm">
+    <!-- 3. BARRA DE FILTROS Y FACETAS -->
+    <section class="rounded-2xl border border-slate-800 bg-slate-950/80 p-5 space-y-4 shadow-xl backdrop-blur-sm" aria-label="Filtros de búsqueda">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <!-- FACETA 1: TIPO DE CONTENIDO -->
         <div class="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none max-w-full">
@@ -440,14 +392,14 @@ onMounted(() => {
 
         <!-- SELECTORES: CATEGORÍA Y ORDENACIÓN -->
         <div class="flex items-center gap-3 ml-auto">
-          <!-- SELECT CATEGORÍA -->
           <div class="flex items-center gap-1.5">
-            <label for="cat-filter" class="text-xs font-mono text-slate-400 hidden sm:inline">Categoría:</label>
+            <label for="cat-filter" class="text-xs font-mono text-slate-400 sr-only sm:not-sr-only">Categoría:</label>
             <select
               id="cat-filter"
               v-model="selectedCategory"
               @change="setCategory(selectedCategory)"
-              class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+              class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
+              :class="isNews ? 'focus:border-orange-500' : 'focus:border-emerald-500'"
             >
               <option value="">Todas las categorías</option>
               <option v-for="c in categories" :key="c.slug" :value="c.slug">
@@ -456,18 +408,20 @@ onMounted(() => {
             </select>
           </div>
 
-          <!-- SELECT ORDENACIÓN -->
           <div class="flex items-center gap-1.5">
-            <label for="sort-filter" class="text-xs font-mono text-slate-400 hidden sm:inline">Ordenar:</label>
+            <label for="sort-filter" class="text-xs font-mono text-slate-400 sr-only sm:not-sr-only">Ordenar:</label>
             <select
               id="sort-filter"
               v-model="selectedSort"
               @change="setSort(selectedSort)"
-              class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+              class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
+              :class="isNews ? 'focus:border-orange-500' : 'focus:border-emerald-500'"
             >
               <option value="-published_at">Más recientes</option>
+              <option value="published_at">Más antiguos</option>
               <option value="-views_count">Más vistos</option>
               <option value="title">Título (A-Z)</option>
+              <option value="-title">Título (Z-A)</option>
             </select>
           </div>
         </div>
@@ -475,23 +429,23 @@ onMounted(() => {
 
       <!-- PÍLDORAS ACTIVAS DE FILTRADO -->
       <div v-if="selectedCategory || selectedType || searchQuery" class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/60 text-xs">
-        <span class="text-slate-500 font-mono text-[11px]">Filtros activos:</span>
+        <span class="text-slate-400 font-mono text-[11px]">Filtros activos:</span>
 
         <span v-if="searchQuery" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 font-mono">
           Texto: "{{ searchQuery }}"
-          <button type="button" @click="clearSearch" class="hover:text-white p-0.5">✕</button>
+          <button type="button" aria-label="Quitar filtro de texto" @click="clearSearch" class="hover:text-white p-0.5">✕</button>
         </span>
 
         <span v-if="selectedType" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 font-mono">
-          Tipo: {{ contentTypes.find(t => t.slug === selectedType)?.name }}
-          <button type="button" @click="setType('')" class="hover:text-white p-0.5">✕</button>
+          Tipo: {{ contentTypes.find(t => t.slug === selectedType)?.name || selectedType }}
+          <button type="button" aria-label="Quitar filtro de tipo" @click="setType('')" class="hover:text-white p-0.5">✕</button>
         </span>
 
         <span v-if="selectedCategory" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border font-mono"
           :class="isNews ? 'border-orange-500/30 bg-orange-500/10 text-orange-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'"
         >
           Categoría: {{ categories.find(c => c.slug === selectedCategory)?.name || selectedCategory }}
-          <button type="button" @click="setCategory('')" class="hover:text-white p-0.5">✕</button>
+          <button type="button" aria-label="Quitar filtro de categoría" @click="setCategory('')" class="hover:text-white p-0.5">✕</button>
         </span>
 
         <button
@@ -504,9 +458,8 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 5. LISTADO DE RESULTADOS -->
+    <!-- 4. LISTADO DE RESULTADOS -->
     <section aria-label="Resultados de búsqueda">
-      <!-- RECUENTO -->
       <div class="flex items-center justify-between pb-4 text-xs font-mono text-slate-400">
         <span>Se encontraron <strong>{{ totalItems }}</strong> publicaciones</span>
         <span>Página {{ currentPage }} de {{ totalPages }}</span>
@@ -525,29 +478,33 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- ESTADO VACÍO (SIN RESULTADOS) -->
+      <!-- ESTADO VACÍO O ERROR DE CONEXIÓN -->
       <div
         v-else-if="searchResults.length === 0"
         class="rounded-3xl border border-slate-800 bg-slate-950 p-12 text-center space-y-5 shadow-xl"
       >
-        <div class="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 text-3xl flex items-center justify-center mx-auto text-slate-400">
+        <div class="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 text-3xl flex items-center justify-center mx-auto text-slate-400" aria-hidden="true">
           🔍
         </div>
         <h2 class="font-heading text-xl font-bold text-white">
-          No se encontraron publicaciones
+          {{ isOffline ? 'No se pudo consultar la API de búsqueda' : 'No se encontraron publicaciones' }}
         </h2>
         <p class="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-          No hay contenidos que coincidan con los términos y filtros indicados. Prueba buscando con otros sinónimos o restablece los filtros.
+          {{
+            isOffline
+              ? 'Verifica la conexión e inténtalo de nuevo en unos instantes.'
+              : 'No hay contenidos que coincidan con los términos y filtros indicados. Prueba buscando con otros sinónimos o restablece los filtros.'
+          }}
         </p>
 
-        <div class="pt-2 flex flex-wrap justify-center gap-2">
-          <span class="text-xs text-slate-500 font-mono w-full block">Sugerencias recomendadas:</span>
+        <div v-if="suggestedTopics.length > 0" class="pt-2 flex flex-wrap justify-center gap-2">
+          <span class="text-xs text-slate-400 font-mono w-full block">Etiquetas disponibles:</span>
           <button
-            v-for="sug in (isNews ? ['kernel', 'debian', 'openssh', 'wayland', 'fedora'] : ['chmod', 'systemd', 'fdisk', 'rsync', 'iptables', 'badblocks'])"
+            v-for="sug in suggestedTopics"
             :key="sug"
             type="button"
             @click="onSearchInput(sug)"
-            class="px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-xs font-mono text-slate-300 hover:text-white transition-colors"
+            class="px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-xs font-mono text-slate-300 hover:text-white transition-colors cursor-pointer"
           >
             {{ sug }}
           </button>
@@ -556,11 +513,11 @@ onMounted(() => {
         <div class="pt-4">
           <button
             type="button"
-            @click="resetAllFilters"
+            @click="isOffline ? executeQuery() : resetAllFilters()"
             class="px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
             :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
           >
-            Restablecer todos los filtros
+            {{ isOffline ? 'Reintentar búsqueda' : 'Restablecer todos los filtros' }}
           </button>
         </div>
       </div>
@@ -578,7 +535,7 @@ onMounted(() => {
             <div class="flex items-center justify-between gap-2 text-xs">
               <span
                 class="px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold border"
-                :class="content.type === 'Noticia'
+                :class="content.typeSlug === 'news'
                   ? 'bg-orange-500/15 border-orange-500/30 text-orange-400'
                   : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'"
               >
@@ -586,7 +543,7 @@ onMounted(() => {
               </span>
 
               <span class="text-slate-400 font-mono text-[11px] truncate">
-                {{ content.categoryName }}
+                {{ content.categoryName || formatDate(content.published_at) }}
               </span>
             </div>
 
@@ -595,7 +552,16 @@ onMounted(() => {
               class="font-heading text-lg font-bold text-white transition-colors leading-snug line-clamp-2"
               :class="isNews ? 'group-hover:text-orange-400' : 'group-hover:text-emerald-400'"
             >
-              <NuxtLink :to="content.url" v-html="highlightMatch(content.title, searchQuery)"></NuxtLink>
+              <a
+                v-if="content.external"
+                :href="content.url"
+                v-html="highlightMatch(content.title, searchQuery)"
+              ></a>
+              <NuxtLink
+                v-else
+                :to="content.url"
+                v-html="highlightMatch(content.title, searchQuery)"
+              ></NuxtLink>
             </h2>
 
             <!-- EXTRACTO -->
@@ -603,44 +569,44 @@ onMounted(() => {
               class="text-xs text-slate-400 leading-relaxed line-clamp-3"
               v-html="highlightMatch(content.excerpt, searchQuery)"
             ></p>
-
-            <!-- SNIPPET DE COMANDO -->
-            <div
-              v-if="content.commandSnippet"
-              class="rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 font-mono text-xs text-slate-300 flex items-center justify-between"
-            >
-              <code class="truncate text-emerald-400 font-bold">
-                $ {{ content.commandSnippet }}
-              </code>
-              <span class="text-[9px] text-slate-500 uppercase shrink-0 ml-2">CLI</span>
-            </div>
           </div>
 
-          <!-- PIE DE TARJETA CON ETIQUETAS Y ENLACE -->
+          <!-- PIE DE TARJETA -->
           <div class="pt-4 mt-4 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
-            <span class="text-slate-500 font-mono text-[11px]">
+            <span class="text-slate-400 font-mono text-[11px]">
               ⏱ {{ content.readingTime }}
+              <template v-if="content.views_count > 0"> · 👁 {{ content.views_count }}</template>
             </span>
 
+            <a
+              v-if="content.external"
+              :href="content.url"
+              class="inline-flex items-center gap-1 font-mono font-bold transition-colors"
+              :class="isNews ? 'text-orange-400 hover:text-orange-300' : 'text-emerald-400 hover:text-emerald-300'"
+            >
+              <span>Leer publicación</span>
+              <span aria-hidden="true">→</span>
+            </a>
             <NuxtLink
+              v-else
               :to="content.url"
               class="inline-flex items-center gap-1 font-mono font-bold transition-colors"
               :class="isNews ? 'text-orange-400 hover:text-orange-300' : 'text-emerald-400 hover:text-emerald-300'"
             >
               <span>Leer publicación</span>
-              <span>→</span>
+              <span aria-hidden="true">→</span>
             </NuxtLink>
           </div>
         </article>
       </div>
 
-      <!-- 6. PAGINACIÓN EXTENDIDA -->
-      <div v-if="totalPages > 1" class="pt-8 flex items-center justify-center gap-2">
+      <!-- 5. PAGINACIÓN -->
+      <nav v-if="totalPages > 1" aria-label="Paginación de búsqueda" class="pt-8 flex items-center justify-center gap-2">
         <button
           type="button"
           :disabled="currentPage <= 1"
           @click="setPage(currentPage - 1)"
-          class="px-3 py-2 rounded-xl border border-slate-800 bg-slate-900 text-xs font-mono text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+          class="px-3 py-2 rounded-xl border border-slate-800 bg-slate-900 text-xs font-mono text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
         >
           ← Anterior
         </button>
@@ -651,7 +617,8 @@ onMounted(() => {
             :key="p"
             type="button"
             @click="setPage(p)"
-            class="w-8 h-8 rounded-xl font-bold flex items-center justify-center transition-all"
+            :aria-current="currentPage === p ? 'page' : undefined"
+            class="w-8 h-8 rounded-xl font-bold flex items-center justify-center transition-all cursor-pointer"
             :class="currentPage === p
               ? (isNews ? 'bg-orange-500 text-black shadow-md shadow-orange-500/20' : 'bg-emerald-500 text-black shadow-md shadow-emerald-500/20')
               : 'border border-slate-800 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-white'"
@@ -664,11 +631,11 @@ onMounted(() => {
           type="button"
           :disabled="currentPage >= totalPages"
           @click="setPage(currentPage + 1)"
-          class="px-3 py-2 rounded-xl border border-slate-800 bg-slate-900 text-xs font-mono text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+          class="px-3 py-2 rounded-xl border border-slate-800 bg-slate-900 text-xs font-mono text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
         >
           Siguiente →
         </button>
-      </div>
+      </nav>
 
     </section>
 

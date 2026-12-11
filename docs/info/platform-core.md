@@ -8,13 +8,14 @@
 ## 1. Qué hace y qué NO hace
 
 ### Qué hace
-- Extrae y computa de forma reactiva la configuración de la plataforma activa a partir de las variables de entorno de Nuxt (`useRuntimeConfig().public`).
-- Provee los flags computados `isGuides` y `isNews` para bifurcar plantillas o comportamientos específicos.
-- Centraliza los flags de características habilitadas (`tools`, `cveAlerts`, `kernelWatcher`).
+- Extrae y computa de forma reactiva la configuración de la plataforma activa a partir de `useRuntimeConfig().public`.
+- Provee los flags computados `isGuides` y `isNews` para bifurcar plantillas, canónicas y acentos visuales entre `laguialinux.com` y `news.laguialinux.com`.
+- Expone el flag `seoIndexing` (`NUXT_PUBLIC_SEO_INDEXING`) que gobierna si el despliegue permite indexación por motores de búsqueda (`true` en producción, `false` en staging).
+- Centraliza los flags de características por portal (`tools`, `cveAlerts`, `kernelWatcher`).
 
 ### Qué NO hace
 - NO realiza peticiones de red ni llamadas a la API (delegado en `useApiClient`).
-- NO almacena estado mutable ni persistente de usuario (delegado en Pinia o `localStorage`).
+- NO almacena estado mutable ni persistente de usuario (delegado en Pinia).
 
 ---
 
@@ -30,6 +31,7 @@ export interface PlatformConfig {
   tagline: string
   apiBaseUrl: string
   themeAccent: string
+  seoIndexing: boolean
   features: {
     tools: boolean
     cveAlerts: boolean
@@ -42,8 +44,8 @@ export interface PlatformConfig {
 
 ## 3. Flujos principales
 
-1. **Flujo de lectura en SSR/Cliente**: Se llama `usePlatform()` en un layout, página o composable y lee la configuración precargada en `runtimeConfig`.
-2. **Detección de portal**: Las propiedades `isGuides` (`slug === 'laguialinux'`) o `isNews` (`slug === 'news'`) permiten alternar bloques visuales.
+1. **Lectura reactiva en SSG y Cliente**: Se invoca `usePlatform()` en componentes, páginas o composables (`useApiClient`, `useSeoEngine`) leyendo los valores compilados de `runtimeConfig.public`.
+2. **Bifurcación de portal**: `isGuides` (`slug === 'laguialinux'`) e `isNews` (`slug === 'news'`) seleccionan portada (`HomeGuides` vs `HomeNews`), paleta (`emerald` vs `orange`) e isotipos verificados.
 
 ---
 
@@ -63,8 +65,8 @@ export interface PlatformConfig {
   - `nuxt/app` (`useRuntimeConfig`)
 - **Hacia afuera**:
   - `composables/useApiClient.ts`
-  - `layouts/default.vue`
-  - `pages/index.vue`
+  - `composables/useSeoEngine.ts`
+  - `layouts/default.vue`, `error.vue`, `components/**` y `pages/**`
 
 ---
 
@@ -72,32 +74,35 @@ export interface PlatformConfig {
 
 | Variable de Entorno | Valor por Defecto | Efecto y Propósito |
 | :--- | :--- | :--- |
-| `NUXT_PUBLIC_PLATFORM_SLUG` | `"laguialinux"` | Identificador de la plataforma para la API V2 (`laguialinux` o `news`). |
-| `NUXT_PUBLIC_PLATFORM_DOMAIN` | `"laguialinux.com"` | Dominio público canónico. |
-| `NUXT_PUBLIC_PLATFORM_NAME` | `"La Guía Linux"` | Nombre visible en cabeceras y SEO. |
+| `NUXT_PUBLIC_PLATFORM_SLUG` | `"laguialinux"` | Identificador de plataforma para la API V2 (`laguialinux` o `news`). |
+| `NUXT_PUBLIC_PLATFORM_DOMAIN` | `"laguialinux.com"` | Dominio público canónico del despliegue. |
+| `NUXT_PUBLIC_PLATFORM_NAME` | `"La Guía Linux"` | Nombre visible en cabeceras, pie y metadatos SEO. |
+| `NUXT_PUBLIC_PLATFORM_TAGLINE` | `"Portal de Guías..."` | Eslogan y descripción base del portal. |
 | `NUXT_PUBLIC_THEME_ACCENT` | `"emerald"` | Acento visual primario (`emerald` para guías, `orange` para noticias). |
-| `NUXT_PUBLIC_API_BASE_URL` | `"http://localhost:8000/api/v2"` | URL base absoluta de la API REST V2. |
-| `NUXT_PUBLIC_FEATURES_TOOLS` | `"true"` | Activa el catálogo de herramientas sysadmin (Chmod, Cron, etc.). |
-| `NUXT_PUBLIC_FEATURES_CVE_ALERTS`| `"false"` | Activa el banner de alertas CVE críticas en noticias. |
-| `NUXT_PUBLIC_FEATURES_KERNEL_WATCHER` | `"false"` | Activa el widget de monitoreo del kernel Linux. |
+| `NUXT_PUBLIC_API_BASE_URL` | `"http://localhost:8000/api/v2"` | URL base absoluta de la API REST V2 (`https://api.raupulus.dev/api/v2` en producción). |
+| `NUXT_PUBLIC_SEO_INDEXING` | `"true"` | Controla `index, follow` + `Allow: /` (`true`) frente a `noindex` en entornos previos (`false`). |
+| `NUXT_PUBLIC_FEATURES_TOOLS` | `"true"` | Activa el catálogo de herramientas sysadmin (`/herramientas`). |
+| `NUXT_PUBLIC_FEATURES_CVE_ALERTS`| `"false"` | Activa `CveAlertBanner` (< 72h) en el portal de noticias. |
+| `NUXT_PUBLIC_FEATURES_KERNEL_WATCHER` | `"false"` | Activa `KernelWatcherWidget` en el portal de noticias. |
 
 ---
 
 ## 7. Trampas conocidas
 
-- Si se cambia una variable en `.env` durante la ejecución en desarrollo, Nuxt requiere reinicio del servidor de desarrollo (`pnpm dev`) para recargar `runtimeConfig`.
+- Al ser un build estático (`pnpm generate`), las variables `NUXT_PUBLIC_*` quedan embebidas en el bundle de cada despliegue (`www.laguialinux.com` vs `www.news.laguialinux.com`). Si se modifica `.env` en local, debe reiniciarse `pnpm dev` o ejecutarse `pnpm env:guias` / `pnpm env:noticias`.
 
 ---
 
 ## 8. Tests que lo cubren
 
-- `⚠️ sin verificar` (Pendiente creación de tests con Vitest/Nuxt Test Utils)
+- [x] `tests/production-audit.mjs` (verificación de builds duales `laguialinux` y `news`, dominios canónicos y flag `NUXT_PUBLIC_SEO_INDEXING`).
+- [x] `tests/e2e/tier1-features/f02-multitenant-env-config.mjs`.
 
 ---
 
 ## 9. Pendiente real
 
-- [ ] Añadir validación Zod en tiempo de compilación para comprobar la existencia obligatoria de `NUXT_PUBLIC_PLATFORM_SLUG` y `NUXT_PUBLIC_API_BASE_URL`.
+- Ninguno bloqueante en el estado actual.
 
 ---
-> Creado: 2026-10-12 · Última revisión: 2026-10-12
+> Creado: 2026-10-12 · Última revisión: 2026-12-11

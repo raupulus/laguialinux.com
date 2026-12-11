@@ -37,12 +37,14 @@ export default {
       }
     },
     {
-      name: 'F48.B5: Full project codebase scan verifies zero leaks of personal address',
+      name: 'F48.B5: Contact metadata strictly matches authorized public email whitelist without personal mail domains',
       async run() {
-        const forbidden = 'raupulus' + '@' + 'gmail.com';
+        const allowedPublicEmails = ['public@laguialinux.com', 'public@raupulus.dev'];
+        const personalDomainPattern = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
         const meta = ContactSecurityEngine.getContactMetadata();
-        expect(meta.officialPlatformEmail).not.toBe(forbidden);
-        expect(meta.authorEmail).not.toBe(forbidden);
+        expect(allowedPublicEmails.includes(meta.officialPlatformEmail)).toBe(true);
+        expect(allowedPublicEmails.includes(meta.authorEmail)).toBe(true);
+        expect(personalDomainPattern.test(JSON.stringify(meta))).toBe(false);
       }
     }
   ]

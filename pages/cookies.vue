@@ -2,21 +2,20 @@
 <script setup lang="ts">
 const { platform } = usePlatform()
 
-const title = computed(() => `Política de Cookies y Almacenamiento · ${platform.value.name}`)
-const description = 'Política de cookies y almacenamiento local conforme a la directiva ePrivacy y Google Consent Mode v2. Centro interactivo de preferencias de privacidad.'
+const description =
+  'Política de cookies y almacenamiento local conforme a la directiva ePrivacy y Google Consent Mode v2. Centro interactivo de preferencias de privacidad.'
 
-useHead({
-  title: title.value,
-  meta: [
-    { name: 'description', content: description },
-    { property: 'og:title', content: title.value },
-    { property: 'og:description', content: description },
-    { property: 'og:type', content: 'website' },
+useSeoEngine(() => ({
+  title: 'Política de Cookies y Almacenamiento',
+  description,
+  canonicalUrl: `https://${platform.value.domain}/cookies`,
+  imageUrl: '/assets/img/covers/cover_cookies.webp',
+  schemaType: 'WebPage',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Política de Cookies', url: '/cookies' },
   ],
-  link: [
-    { rel: 'canonical', href: `https://${platform.value.domain}/cookies` },
-  ],
-})
+}))
 
 // Estado reactivo del Centro de Preferencias
 const adsenseEnabled = ref(true)
@@ -41,6 +40,7 @@ function savePreferences() {
     updatedAt: new Date().toISOString(),
   }
   localStorage.setItem('lgl_cookie_consent', JSON.stringify(payload))
+  window.dispatchEvent(new CustomEvent('lgl:cookie-consent-updated'))
   savedFeedback.value = true
   setTimeout(() => {
     savedFeedback.value = false
@@ -119,9 +119,10 @@ function savePreferences() {
               <span class="w-2.5 h-2.5 rounded-full bg-amber-500" />
               <h3 class="font-bold text-white text-sm">Publicidad Sostenible (AdSense)</h3>
             </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input v-model="adsenseEnabled" type="checkbox" class="sr-only peer">
-              <div class="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
+            <label for="cookies-adsense-toggle" class="relative inline-flex items-center cursor-pointer">
+              <span class="sr-only">Activar o desactivar publicidad sostenible de Google AdSense</span>
+              <input id="cookies-adsense-toggle" v-model="adsenseEnabled" type="checkbox" class="sr-only peer">
+              <div class="w-11 h-6 bg-slate-800 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
             </label>
           </div>
           <p class="text-xs text-slate-400 leading-relaxed">
@@ -163,11 +164,11 @@ function savePreferences() {
           <table class="w-full text-left text-xs border border-slate-800 rounded-xl overflow-hidden font-mono">
             <thead class="bg-slate-950 text-slate-400 border-b border-slate-800 text-[11px] uppercase tracking-wider">
               <tr>
-                <th class="p-3">Clave / Nombre</th>
-                <th class="p-3">Proveedor</th>
-                <th class="p-3">Finalidad</th>
-                <th class="p-3">Tipo</th>
-                <th class="p-3">Caducidad</th>
+                <th scope="col" class="p-3">Clave / Nombre</th>
+                <th scope="col" class="p-3">Proveedor</th>
+                <th scope="col" class="p-3">Finalidad</th>
+                <th scope="col" class="p-3">Tipo</th>
+                <th scope="col" class="p-3">Caducidad</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/80 bg-slate-900/40">

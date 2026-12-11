@@ -9,9 +9,10 @@ Cómo consume el frontend Nuxt de La Guía Linux la API REST V2 (`/api/v2`).
 ## 1. Responsabilidad y Arquitectura de Integración
 
 - **Cliente HTTP Centralizado**: Toda interacción con la API se realiza a través del composable [`useApiClient`](../api-client.md).
-- **Aislamiento Multi-Tenant con Fallback Transparente**: Las peticiones inyectan automáticamente el `platformSlug` activo obtenido desde [`usePlatform`](../platform-core.md). Si el portal `news` recibe `404` o resultados vacíos en `/platforms/news/...`, degrada automáticamente a `/platforms/laguialinux/...` filtrando por `type=news`.
-- **Carga Dinámica en Cliente (Sin Node.js en Producción)**: Todas las vistas editoriales (incluidas las portadas `HomeGuides.vue` y `HomeNews.vue`) ejecutan revalidación cliente (`onMounted(() => refresh())`) contra la API V2 aprovechando `ETag` / `If-None-Match` (`304 Not Modified`) y `Cache-Control: max-age=60, public`.
-- **Entorno Local de Pruebas**: La API V2 corre localmente en `http://localhost:8000/api/v2`.
+- **Resolución Dinámica de Plataforma**: Las peticiones de lectura inyectan el `platformSlug` activo desde [`usePlatform`](../platform-core.md), mientras que las peticiones de newsletter (`POST /newsletter/subscriptions` y `POST /newsletter/subscriptions/verification`) resuelven dinámicamente el `platform_id` numérico real consultando y cacheando `GET /platforms/{platformSlug}` (`id: 2` para `laguialinux`, `id: 5` para `news` — o `2` en entornos donde las noticias residen bajo `laguialinux`).
+- **Compatibilidad Multi-Tenant en Noticias**: Si `news` recibe `404` o una colección vacía desde `/platforms/news/...`, `useApiClient()` degrada de forma transparente hacia `/platforms/laguialinux/...` filtrando por `type=news`.
+- **Carga 100% Dinámica en Cliente (Sin Node.js en Producción)**: Todas las vistas editoriales ejecutan revalidación cliente (`onMounted(() => refresh())`) contra la API V2 aprovechando `ETag` / `If-None-Match` (`304 Not Modified`) y caché SWR de 60s.
+- **Protección contra Rate Limit en Build (`300 req/min`)**: Durante `pnpm generate`, `useApiClient` reutiliza caché en memoria del proceso Node de compilación, deduplica peticiones GET idénticas en vuelo y respeta automáticamente `Retry-After` si recibe `HTTP 429`.
 
 ---
 
@@ -19,13 +20,19 @@ Cómo consume el frontend Nuxt de La Guía Linux la API REST V2 (`/api/v2`).
 
 | Función en `useApiClient` | Endpoint Backend V2 | Propósito |
 | :--- | :--- | :--- |
-| `getPlatformInfo()` | `GET /platforms/{platformSlug}` | Metadatos globales del sitio, autor (`@raupulus`), redes sociales y páginas estáticas. |
-| `getCategories()` | `GET /platforms/{platformSlug}/categories` | Árbol de categorías raíz y subcategorías para el mega-menú de navegación. |
-| `getTags()` | `GET /platforms/{platformSlug}/tags` | Directorio de etiquetas temáticas con recuento de contenidos. |
-| `getContents(query)` | `GET /platforms/{platformSlug}/contents` | Listado paginado y filtrable (por `type`, `category`, `tag`, `q`, `featured`). |
-| `getHighlights(query)` | `GET /platforms/{platformSlug}/contents/highlights` | Destacados, últimos contenidos y tendencia (72h) agrupados por tipo para portadas. |
-| `getContentBySlug(slug, opts)` | `GET /platforms/{platformSlug}/contents/{slug}` | Detalle completo de guía o noticia, SEO, índice de páginas y contenido en Editor.js, Markdown o HTML. |
-| `getContentPage(slug, page, opts)` | `GET /platforms/{platformSlug}/contents/{slug}/pages/{order\|slug}` | Carga individual de un paso de guía por número o slug. |
+| `getPlatformInfo()` | `GET /platforms/{platformSlug}` | Metadatos del portal, ID numérico real de plataforma, tipos de contenido habilitados y páginas informativas. |
+| `resolvePlatformId()` | `GET /platforms/{platformSlug}` | Obtiene y cachea el `platform_id` numérico real para formularios de contacto y newsletter. |
+| `getCategories()` | `GET /platforms/{platformSlug}/categories` | Árbol de categorías raíz y subcategorías para el mega-menú, contador de cabecera, vistas de categoría y sitemaps/RSS. |
+| `getTags()` | `GET /platforms/{platformSlug}/tags` | Directorio de etiquetas temáticas con `contents_count` para `/etiqueta/[slug]`, buscador y nubes de etiquetas populares. |
+| `getContents(query)` | `GET /platforms/{platformSlug}/contents` | Listado paginado y filtrable (`type`, `category`, `tag`, `q`, `sort`, `page`, `per_page`). |
+| `getHighlights(query)` | `GET /platforms/{platformSlug}/contents/highlights` | Destacados, últimos contenidos y ranking de tendencias (72h) para portadas. |
+| `getContentBySlug(slug, opts)` | `GET /platforms/{platformSlug}/contents/{slug}` | Detalle completo (`include=pages,first_page,seo,metadata,taxonomies,files,related`), normalizando Markdown, Editor.js o HTML. |
+| `getContentPage(slug, page, opts)` | `GET /platforms/{platformSlug}/contents/{slug}/pages/{order\|slug}` | Carga de pasos individuales en guías multipágina (`/guia/[slug]/[page]`). |
+| `postContact(payload)` | `POST /contact-messages` | Envío del formulario de contacto con validación `422` por campo, protección honeypot y token opcional Cloudflare Turnstile / Google reCAPTCHA. |
+| `postNewsletterSubscription(payload)` | `POST /newsletter/subscriptions` | Alta doble opt-in al boletín oficial del portal activo (`email`, `platform_id`, `privacy_accepted: true`). |
+| `confirmNewsletter(token)` | `POST /newsletter/subscriptions/{token}/confirmation` | Confirmación de suscripción al boletín mediante acción explícita anti-prefetch. |
+| `resendNewsletterVerification(email)` | `POST /newsletter/subscriptions/verification` | Reenvío del correo de verificación con respuesta anti-enumeración. |
+| `unsubscribeNewsletter(token)` | `DELETE /newsletter/subscriptions/{token}` | Baja inmediata de la suscripción al boletín (`HTTP 204 No Content`). |
 
 ---
 
@@ -33,8 +40,9 @@ Cómo consume el frontend Nuxt de La Guía Linux la API REST V2 (`/api/v2`).
 
 - **Envelope V2**: Todas las respuestas exitosas siguen `{ success: true, message, data, meta? }`.
 - **Errores HTTP (`404`, `422`, `429`, `500`)**:
-  - `404`: Desencadena un error fatal manejado por la vista `pages/[...slug].vue` o `error.vue`.
-  - `429`: Notificación de rate limit excedido (techo global de 300 peticiones/minuto).
+  - `404`: Desencadena estado `404` real (`createError({ statusCode: 404 })` / `showError`) evitando Soft-404 en buscadores.
+  - `422`: Mapea errores de validación por campo (`errors`) en formularios de contacto y newsletter.
+  - `429`: Backoff automático respetando `Retry-After` en prerenderizado/cron y mensaje legible con tiempo de espera en cliente.
 
 ---
 > Creado: 2026-10-12 · Última revisión: 2026-12-11

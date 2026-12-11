@@ -4,31 +4,35 @@
   Licencia: GNU AGPLv3
 -->
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { usePlatform } from '~/composables/usePlatform'
 import { useApiClient } from '~/composables/useApiClient'
 import type { ContactMessagePayload } from '~/types'
 
+const config = useRuntimeConfig()
 const { platform, isGuides, isNews } = usePlatform()
 const { postContact } = useApiClient()
 
 // =============================================================================
-// Metadatos SEO y Schema.org JSON-LD
+// Metadatos SEO y Schema.org JSON-LD (respeta NUXT_PUBLIC_SEO_INDEXING)
 // =============================================================================
-useHead({
-  title: computed(() => `Contacto Seguro y Canales Oficiales · ${platform.value.name}`),
-  meta: [
-    {
-      name: 'description',
-      content: `Ponte en contacto con el equipo de ${platform.value.name} y el autor Raúl Caro Pastorino. Formulario protegido contra spam con Cloudflare Turnstile y sistema de 5 capas.`,
-    },
-    { name: 'robots', content: 'noindex, nofollow, noarchive, nosnippet' },
-    { name: 'googlebot', content: 'noindex, nofollow, noarchive, nosnippet' },
+useSeoEngine(() => ({
+  title: 'Contacto Seguro y Canales Oficiales',
+  description: `Ponte en contacto con el equipo de ${platform.value.name} y el autor Raúl Caro Pastorino. Formulario protegido contra spam con sistema anti-bot de 5 capas.`,
+  canonicalUrl: `https://${platform.value.domain}/contacto`,
+  imageUrl: '/assets/img/covers/cover_contacto.webp',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Contacto', url: '/contacto' },
   ],
+}))
+
+useHead(() => ({
   script: [
     {
       type: 'application/ld+json',
-      children: JSON.stringify({
+      key: 'ld-json-contact-page',
+      innerHTML: JSON.stringify({
         '@context': 'https://schema.org',
         '@type': 'ContactPage',
         inLanguage: 'es',
@@ -41,15 +45,17 @@ useHead({
           url: `https://${platform.value.domain}/`,
           logo: {
             '@type': 'ImageObject',
-            url: `https://${platform.value.domain}/assets/img/laguialinux_badge_2048.webp`,
+            url: `https://${platform.value.domain}/assets/img/${
+              isNews.value ? 'news_badge_2048.webp' : 'laguialinux_badge_2048.webp'
+            }`,
             width: 2048,
             height: 2048,
           },
         },
-      }),
+      }).replace(/</g, '\\u003c'),
     },
   ],
-})
+}))
 
 // =============================================================================
 // Constantes y Claves de Seguridad
@@ -153,12 +159,17 @@ const resetCooldownDemo = () => {
 }
 
 // =============================================================================
-// CAPA 4: Cloudflare Turnstile & Math Challenge Captcha Fallback
+// CAPA 4: Cloudflare Turnstile / Google reCAPTCHA v3 Real + Reto Matemático
 // =============================================================================
+const turnstileSiteKey = computed(() => String(config.public?.turnstileSiteKey || '').trim())
+const recaptchaSiteKey = computed(() => String(config.public?.recaptchaSiteKey || '').trim())
+const turnstileContainerRef = ref<HTMLElement | null>(null)
+const turnstileWidgetId = ref<string | null>(null)
 const turnstileVerified = ref(false)
 const turnstileToken = ref<string | null>(null)
+const recaptchaToken = ref<string | null>(null)
 
-// Reto matemático fallback (¿Cuánto es X + Y?)
+// Reto matemático anti-spam (¿Cuánto es X + Y?)
 const mathNum1 = ref(Math.floor(Math.random() * 8) + 2)
 const mathNum2 = ref(Math.floor(Math.random() * 7) + 2)
 const mathExpected = computed(() => mathNum1.value + mathNum2.value)
@@ -169,14 +180,79 @@ const refreshMathChallenge = () => {
   formData.value.mathAnswer = ''
 }
 
-const handleTurnstileSimulationChange = (checked: boolean) => {
-  if (checked) {
-    turnstileVerified.value = true
-    turnstileToken.value = `cf-turnstile-simulated-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 9)}`
-  } else {
-    turnstileVerified.value = false
-    turnstileToken.value = null
+const initExternalCaptchaWidgets = () => {
+  if (!import.meta.client) return
+
+  if (turnstileSiteKey.value) {
+    const mountTurnstile = () => {
+      const win = window as any
+      if (!win.turnstile || !turnstileContainerRef.value) return
+      if (turnstileWidgetId.value !== null) {
+        try {
+          win.turnstile.reset(turnstileWidgetId.value)
+          return
+        } catch {}
+      }
+      turnstileWidgetId.value = win.turnstile.render(turnstileContainerRef.value, {
+        sitekey: turnstileSiteKey.value,
+        theme: 'dark',
+        callback: (token: string) => {
+          turnstileToken.value = token
+          turnstileVerified.value = Boolean(token)
+        },
+        'expired-callback': () => {
+          turnstileToken.value = null
+          turnstileVerified.value = false
+        },
+        'error-callback': () => {
+          turnstileToken.value = null
+          turnstileVerified.value = false
+        },
+      })
+    }
+
+    if ((window as any).turnstile) {
+      mountTurnstile()
+    } else if (!document.querySelector('script[data-lgl-turnstile="true"]')) {
+      const script = document.createElement('script')
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+      script.async = true
+      script.defer = true
+      script.dataset.lglTurnstile = 'true'
+      script.onload = mountTurnstile
+      document.head.appendChild(script)
+    }
   }
+
+  if (recaptchaSiteKey.value && !document.querySelector('script[data-lgl-recaptcha="true"]')) {
+    const script = document.createElement('script')
+    script.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(recaptchaSiteKey.value)}`
+    script.async = true
+    script.defer = true
+    script.dataset.lglRecaptcha = 'true'
+    document.head.appendChild(script)
+  }
+}
+
+const acquireRecaptchaTokenIfConfigured = async (): Promise<string | null> => {
+  if (!import.meta.client || !recaptchaSiteKey.value) return null
+  const win = window as any
+  if (!win.grecaptcha?.ready || !win.grecaptcha?.execute) return null
+  return new Promise((resolve) => {
+    try {
+      win.grecaptcha.ready(async () => {
+        try {
+          const token = await win.grecaptcha.execute(recaptchaSiteKey.value, { action: 'contact' })
+          recaptchaToken.value = token || null
+          resolve(recaptchaToken.value)
+        } catch {
+          resolve(null)
+        }
+      })
+    } catch {
+      resolve(null)
+    }
+  })
 }
 
 // Copiar correo al portapapeles
@@ -232,11 +308,15 @@ const validateForm = (): boolean => {
     validationErrors.value.privacity = 'Debes aceptar la política de privacidad para enviar el mensaje.'
   }
 
-  // Verificación Turnstile o Reto Matemático
-  if (!turnstileVerified.value) {
+  // Verificación Turnstile real (si hay clave configurada) o Reto Matemático
+  if (turnstileSiteKey.value) {
+    if (!turnstileVerified.value || !turnstileToken.value) {
+      validationErrors.value.captcha = 'Completa la verificación de seguridad de Cloudflare Turnstile.'
+    }
+  } else {
     const entered = parseInt(formData.value.mathAnswer.trim(), 10)
     if (isNaN(entered) || entered !== mathExpected.value) {
-      validationErrors.value.captcha = 'Verifica el captcha de Cloudflare o resuelve el reto matemático correctamente.'
+      validationErrors.value.captcha = 'Resuelve correctamente el reto matemático anti-spam.'
     }
   }
 
@@ -244,8 +324,51 @@ const validateForm = (): boolean => {
 }
 
 // =============================================================================
-// Flujo de Envío (Apertura del Modal de Confirmación Previo)
+// Flujo de Envío (Apertura del Modal de Confirmación Previo con Focus Trap)
 // =============================================================================
+const confirmModalRef = ref<HTMLElement | null>(null)
+const confirmSubmitBtnRef = ref<HTMLButtonElement | null>(null)
+let previousModalTrigger: HTMLElement | null = null
+
+const handleConfirmModalKeydown = (e: KeyboardEvent) => {
+  if (!isConfirmModalOpen.value) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    cancelConfirmModal()
+    return
+  }
+  if (e.key === 'Tab') {
+    const focusables = confirmModalRef.value?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+    )
+    if (!focusables || focusables.length === 0) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+}
+
+watch(isConfirmModalOpen, (open) => {
+  if (!import.meta.client) return
+  if (open) {
+    document.body.style.overflow = 'hidden'
+    nextTick(() => {
+      confirmSubmitBtnRef.value?.focus()
+    })
+  } else {
+    document.body.style.overflow = ''
+    if (previousModalTrigger && typeof previousModalTrigger.focus === 'function') {
+      previousModalTrigger.focus()
+    }
+  }
+})
+
 const handlePreSubmit = (e: Event) => {
   e.preventDefault()
 
@@ -259,6 +382,9 @@ const handlePreSubmit = (e: Event) => {
     return
   }
 
+  if (import.meta.client) {
+    previousModalTrigger = document.activeElement as HTMLElement
+  }
   // Abrir modal de confirmación previa
   isConfirmModalOpen.value = true
 }
@@ -311,6 +437,7 @@ const confirmAndExecuteSubmit = async () => {
   serverRateLimitMessage.value = null
 
   try {
+    const freshRecaptchaToken = await acquireRecaptchaTokenIfConfigured()
     const fullSubject = `[${formData.value.categoryPreset.toUpperCase()}] ${formData.value.subject.trim()}`
 
     const payload: ContactMessagePayload = {
@@ -320,8 +447,18 @@ const confirmAndExecuteSubmit = async () => {
       message: formData.value.message.trim(),
       privacity: formData.value.privacity,
       contactme: formData.value.contactme,
-      turnstile_token: turnstileToken.value || 'cf-turnstile-verified-local',
-      'cf-turnstile-response': turnstileToken.value || 'cf-turnstile-verified-local',
+      ...(turnstileToken.value
+        ? {
+            turnstile_token: turnstileToken.value,
+            'cf-turnstile-response': turnstileToken.value,
+          }
+        : {}),
+      ...(freshRecaptchaToken
+        ? {
+            recaptcha_token: freshRecaptchaToken,
+            'g-recaptcha-response': freshRecaptchaToken,
+          }
+        : {}),
       attributes: {
         platform_target: formData.value.platformTarget,
         client_fill_time_ms: String(fillTimeElapsed),
@@ -381,6 +518,12 @@ const resetForm = () => {
   formData.value.mathAnswer = ''
   turnstileVerified.value = false
   turnstileToken.value = null
+  recaptchaToken.value = null
+  if (import.meta.client && turnstileWidgetId.value !== null && (window as any).turnstile) {
+    try {
+      ;(window as any).turnstile.reset(turnstileWidgetId.value)
+    } catch {}
+  }
   refreshMathChallenge()
 }
 
@@ -396,10 +539,14 @@ onMounted(() => {
   mountedTimestamp.value = Date.now()
   checkCooldown()
   refreshMathChallenge()
+  initExternalCaptchaWidgets()
 })
 
 onUnmounted(() => {
   if (cooldownInterval) clearInterval(cooldownInterval)
+  if (import.meta.client) {
+    document.body.style.overflow = ''
+  }
 })
 </script>
 
@@ -640,6 +787,7 @@ onUnmounted(() => {
                 id="contact-name"
                 v-model="formData.name"
                 type="text"
+                autocomplete="name"
                 placeholder="Ej. Linus Sysadmin"
                 class="w-full bg-slate-950 border rounded-xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-400 focus:outline-none transition-colors"
                 :class="validationErrors.name
@@ -659,6 +807,7 @@ onUnmounted(() => {
                 id="contact-email"
                 v-model="formData.email"
                 type="email"
+                autocomplete="email"
                 placeholder="tu-correo@servidor.com"
                 class="w-full bg-slate-950 border rounded-xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-400 focus:outline-none transition-colors"
                 :class="validationErrors.email
@@ -720,65 +869,58 @@ onUnmounted(() => {
           </div>
 
           <!-- =================================================================== -->
-          <!-- CAPA 4: CLOUDFLARE TURNSTILE + RETO MATEMÁTICO FALLBACK             -->
+          <!-- CAPA 4: VERIFICACIÓN ANTI-BOT (TURNSTILE REAL / RETO MATEMÁTICO)    -->
           <!-- =================================================================== -->
           <div class="space-y-3">
-            <!-- WIDGET CLOUDFLARE TURNSTILE (CON SIMULACIÓN REACTIVA) -->
-            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950/80 flex items-center justify-between gap-4">
-              <div class="flex items-center gap-3">
-                <input
-                  id="turnstile-check"
-                  type="checkbox"
-                  :checked="turnstileVerified"
-                  @change="handleTurnstileSimulationChange(($event.target as HTMLInputElement).checked)"
-                  class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-emerald-500 cursor-pointer"
-                />
-                <label for="turnstile-check" class="text-xs text-slate-300 cursor-pointer select-none">
-                  <span v-if="turnstileVerified" class="text-emerald-400 font-bold flex items-center gap-1.5">
-                    <Icon name="lucide:check" class="w-4 h-4" />
-                    Verificación de seguridad Cloudflare Turnstile superada
-                  </span>
-                  <span v-else>
-                    No soy un robot (Verificación Cloudflare Turnstile)
-                  </span>
-                </label>
-              </div>
-
-              <div class="flex items-center gap-1.5 text-[10px] font-mono text-slate-500 shrink-0">
+            <!-- WIDGET OFICIAL CLOUDFLARE TURNSTILE (SOLO SI HAY SITE KEY REAL EN ENTORNO) -->
+            <div
+              v-if="turnstileSiteKey"
+              class="p-4 rounded-xl border border-slate-800 bg-slate-950/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div ref="turnstileContainerRef" class="min-h-[65px]"></div>
+              <div class="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 shrink-0">
                 <span class="w-2 h-2 rounded-full" :class="turnstileVerified ? 'bg-emerald-400' : 'bg-slate-600'"></span>
-                <span class="hidden sm:inline">Turnstile v2</span>
+                <span>Cloudflare Turnstile</span>
               </div>
             </div>
 
-            <!-- RETO MATEMÁTICO ALTERNATIVO (SI TURNSTILE NO ESTÁ MARCADO) -->
+            <!-- RETO MATEMÁTICO ANTI-SPAM (CUANDO TURNSTILE NO ESTÁ CONFIGURADO EN EL ENTORNO) -->
             <div
-              v-if="!turnstileVerified"
+              v-else
               class="p-3.5 rounded-xl border border-slate-800/80 bg-slate-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
             >
               <div class="flex items-center gap-2 text-slate-300">
                 <Icon name="lucide:calculator" class="w-4 h-4 text-slate-400" />
-                <span>Reto alternativo anti-spam: <strong>¿Cuánto es {{ mathNum1 }} + {{ mathNum2 }}?</strong></span>
+                <span>Verificación anti-spam: <strong>¿Cuánto es {{ mathNum1 }} + {{ mathNum2 }}?</strong></span>
               </div>
 
               <div class="flex items-center gap-2">
+                <label for="contact-math-answer" class="sr-only">Respuesta al reto matemático</label>
                 <input
+                  id="contact-math-answer"
                   v-model="formData.mathAnswer"
                   type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
                   placeholder="Resultado"
                   class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-center text-white focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   type="button"
                   @click="refreshMathChallenge"
-                  class="p-1 text-slate-400 hover:text-white"
+                  class="p-1 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Generar otra suma"
                   title="Generar otra suma"
                 >
                   <Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
-            <span v-if="validationErrors.captcha" class="text-[11px] text-rose-400 mt-1 block">
-              {{ validationErrors.captcha }}
+            <p v-if="recaptchaSiteKey" class="text-[11px] text-slate-400 font-mono">
+              Protegido adicionalmente mediante verificación silenciosa Google reCAPTCHA.
+            </p>
+            <span v-if="validationErrors.captcha || validationErrors['g-recaptcha-response']" class="text-[11px] text-rose-400 mt-1 block">
+              {{ validationErrors.captcha || validationErrors['g-recaptcha-response'] }}
             </span>
           </div>
 
@@ -944,10 +1086,13 @@ onUnmounted(() => {
     <Teleport to="body">
       <div
         v-if="isConfirmModalOpen"
+        ref="confirmModalRef"
         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
         aria-label="Confirmar envío del mensaje"
+        @click.self="cancelConfirmModal"
+        @keydown="handleConfirmModalKeydown"
       >
         <div class="w-full max-w-lg rounded-3xl border border-slate-800 bg-slate-900 p-6 sm:p-8 shadow-2xl space-y-6">
           <div class="flex items-center gap-3">
@@ -994,6 +1139,7 @@ onUnmounted(() => {
               Modificar datos
             </button>
             <button
+              ref="confirmSubmitBtnRef"
               type="button"
               @click="confirmAndExecuteSubmit"
               class="px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer flex items-center gap-1.5"

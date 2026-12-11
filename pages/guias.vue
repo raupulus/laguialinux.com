@@ -1,9 +1,30 @@
 <script setup lang="ts">
-import type { CategoryResource, CollectionQueryParams, ContentResource } from '~/types'
-import { DEFAULT_CATEGORIES } from '~/utils/categoriesData'
+import type {
+  ApiPaginatedResponse,
+  ApiResponse,
+  CategoryResource,
+  CollectionQueryParams,
+  ContentResource,
+  PlatformResource,
+} from '~/types'
+import {
+  estimateReadingLabel,
+  extractContentTags,
+  extractPrimaryCategory,
+  GUIDES_CANONICAL_DOMAIN,
+  isExternalHref,
+  resolveContentHref,
+} from '~/utils/contentRouting'
+import {
+  getPreservedAsyncData,
+  isUnmodifiedEmptyResponse,
+  rememberPreservedAsyncData,
+  resolveAsyncDataErrorFallback,
+  waitForHydrationComplete,
+} from '~/utils/asyncDataFallback'
 import { formatDate } from '~/utils/formatters'
-import { SAMPLE_GUIDES } from '~/utils/sampleContentsData'
 
+const nuxtApp = useNuxtApp()
 const route = useRoute()
 const router = useRouter()
 const { platform, isGuides, isNews } = usePlatform()
@@ -12,7 +33,6 @@ const api = useApiClient()
 // =============================================================================
 // Estado reactivo sincronizado con la URL (Query Params)
 // =============================================================================
-// Sanitización estricta del parámetro ?page de la URL (bloquea Infinity, NaN, negativos y valores fraccionarios)
 const sanitizedQueryPage = computed(() => {
   const raw = Number(route.query.page)
   if (!Number.isFinite(raw) || isNaN(raw)) return 1
@@ -25,7 +45,6 @@ const selectedType = computed(() => (route.query.tipo as string) || '')
 const selectedSort = computed(() => (route.query.sort as string) || '-published_at')
 const searchQuery = computed(() => (route.query.q as string) || '')
 
-// Entrada local del buscador para debounce
 const localSearchInput = ref(searchQuery.value)
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -49,12 +68,10 @@ const clearSearch = () => {
   updateQuery({ q: undefined, page: 1 })
 }
 
-// Actualizador seguro de parámetros de ruta
 const updateQuery = (newParams: Record<string, any>) => {
   const current = { ...route.query }
   const merged: Record<string, any> = { ...current, ...newParams }
 
-  // Limpiar valores vacíos o por defecto para mantener URLs limpias
   if (!merged.page || merged.page === 1) delete merged.page
   if (!merged.categoria) delete merged.categoria
   if (!merged.tipo) delete merged.tipo
@@ -94,36 +111,110 @@ const resetAllFilters = () => {
 }
 
 // =============================================================================
-// Carga de Categorías (para el selector/filtros)
+// Carga de Categorías y Tipos reales desde API V2
 // =============================================================================
-const { data: categoriesResponse, refresh: refreshCategories } = await useAsyncData(
-  `catalog-categories-${platform.value.slug}`,
-  async () => {
-    try {
-      return await api.getCategories()
-    } catch {
-      return null
-    }
-  }
-)
+let lastCategoriesClientFetchAt = 0
+let lastPlatformClientFetchAt = 0
+let lastContentsClientFetchAt = 0
 
-const categories = computed<CategoryResource[]>(() => {
-  if (categoriesResponse.value?.data && categoriesResponse.value.data.length > 0) {
-    return categoriesResponse.value.data
+const catalogCategoriesAsyncKey = `catalog-categories-${platform.value.slug}`
+const isValidCategoriesResponse = (
+  candidate: unknown
+): candidate is ApiResponse<CategoryResource[]> =>
+  Boolean(candidate && typeof candidate === 'object' && Array.isArray((candidate as any).data))
+
+const { data: categoriesResponse, refresh: refreshCategories } = await useAsyncData<
+  ApiResponse<CategoryResource[]> | null
+>(catalogCategoriesAsyncKey, async () => {
+  const prevCategories = getPreservedAsyncData<ApiResponse<CategoryResource[]>>(
+    nuxtApp,
+    catalogCategoriesAsyncKey,
+    isValidCategoriesResponse
+  )
+  if (import.meta.client) lastCategoriesClientFetchAt = Date.now()
+  try {
+    const res = await api.getCategories()
+    if (isUnmodifiedEmptyResponse(res) && prevCategories) return prevCategories
+    rememberPreservedAsyncData(nuxtApp, catalogCategoriesAsyncKey, res, isValidCategoriesResponse)
+    return res
+  } catch (err) {
+    const fallback = resolveAsyncDataErrorFallback<ApiResponse<CategoryResource[]>>(
+      err,
+      nuxtApp,
+      catalogCategoriesAsyncKey,
+      isValidCategoriesResponse
+    )
+    return fallback.data
   }
-  return DEFAULT_CATEGORIES[platform.value.slug] || DEFAULT_CATEGORIES.laguialinux || []
 })
 
-// Tipos de contenido disponibles para filtrado
-const contentTypes = [
-  { slug: '', name: 'Todos los tipos' },
-  { slug: 'guide', name: 'Guías paso a paso' },
-  { slug: 'command', name: 'Chuletas y Comandos' },
-  { slug: 'article', name: 'Artículos de referencia' },
-]
+if (isValidCategoriesResponse(categoriesResponse.value)) {
+  rememberPreservedAsyncData(nuxtApp, catalogCategoriesAsyncKey, categoriesResponse.value)
+}
+
+const catalogPlatformInfoAsyncKey = `catalog-platform-info-${platform.value.slug}`
+const isValidPlatformInfoResponse = (
+  candidate: unknown
+): candidate is ApiResponse<PlatformResource> =>
+  Boolean(candidate && typeof candidate === 'object' && Boolean((candidate as any).data))
+
+const { data: platformInfoResponse, refresh: refreshPlatformInfo } = await useAsyncData<
+  ApiResponse<PlatformResource> | null
+>(catalogPlatformInfoAsyncKey, async () => {
+  const prevPlatform = getPreservedAsyncData<ApiResponse<PlatformResource>>(
+    nuxtApp,
+    catalogPlatformInfoAsyncKey,
+    isValidPlatformInfoResponse
+  )
+  if (import.meta.client) lastPlatformClientFetchAt = Date.now()
+  try {
+    const res = await api.getPlatformInfo()
+    if (isUnmodifiedEmptyResponse(res) && prevPlatform) return prevPlatform
+    rememberPreservedAsyncData(nuxtApp, catalogPlatformInfoAsyncKey, res, isValidPlatformInfoResponse)
+    return res
+  } catch (err) {
+    const fallback = resolveAsyncDataErrorFallback<ApiResponse<PlatformResource>>(
+      err,
+      nuxtApp,
+      catalogPlatformInfoAsyncKey,
+      isValidPlatformInfoResponse
+    )
+    return fallback.data
+  }
+})
+
+if (isValidPlatformInfoResponse(platformInfoResponse.value)) {
+  rememberPreservedAsyncData(nuxtApp, catalogPlatformInfoAsyncKey, platformInfoResponse.value)
+}
+
+const categories = computed<CategoryResource[]>(() => {
+  if (Array.isArray(categoriesResponse.value?.data)) {
+    return categoriesResponse.value.data
+  }
+  return []
+})
+
+const contentTypes = computed(() => {
+  const rawTypes = (platformInfoResponse.value?.data as any)?.contents?.types
+  if (Array.isArray(rawTypes) && rawTypes.length > 0) {
+    const filtered = rawTypes
+      .filter((t: any) => t?.slug && t?.name && t.slug !== 'news')
+      .map((t: any) => ({ slug: String(t.slug), name: String(t.name) }))
+    return [
+      { slug: '', name: 'Guías paso a paso' },
+      ...filtered.filter((t) => t.slug !== 'guide'),
+      { slug: 'all', name: 'Todo el catálogo' },
+    ]
+  }
+  return [
+    { slug: '', name: 'Guías paso a paso' },
+    { slug: 'project', name: 'Proyectos' },
+    { slug: 'all', name: 'Todo el catálogo' },
+  ]
+})
 
 // =============================================================================
-// Carga de Contenidos Paginados (API V2 con fallback offline)
+// Carga de Contenidos Paginados 100% desde API V2
 // =============================================================================
 const isOffline = ref(false)
 
@@ -134,108 +225,105 @@ const queryParams = computed<CollectionQueryParams>(() => {
     sort: selectedSort.value,
   }
   if (selectedCategory.value) p.category = selectedCategory.value
-  if (selectedType.value) p.type = selectedType.value
+  if (selectedType.value === 'all') {
+    // Sin restricción de tipo
+  } else if (selectedType.value) {
+    p.type = selectedType.value
+  } else if (isGuides.value) {
+    p.type = 'guide'
+  }
   if (searchQuery.value) p.q = searchQuery.value
   return p
 })
 
+const catalogContentsAsyncKey = computed(
+  () =>
+    `catalog-contents:${platform.value.slug}:${sanitizedQueryPage.value}:${selectedCategory.value}:${selectedType.value}:${selectedSort.value}:${searchQuery.value}`
+)
+const isValidPaginatedContents = (
+  candidate: unknown
+): candidate is ApiPaginatedResponse<ContentResource> =>
+  Boolean(candidate && typeof candidate === 'object' && Array.isArray((candidate as any).data))
+
 const {
   data: apiContentsResponse,
   status,
-  error: apiError,
   refresh,
-} = await useAsyncData(
-  () => `catalog-contents-${platform.value.slug}-${route.fullPath}`,
+} = await useAsyncData<ApiPaginatedResponse<ContentResource> | null>(
+  catalogContentsAsyncKey,
   async () => {
+    const activeKey = catalogContentsAsyncKey.value
+    const prevContents = getPreservedAsyncData<ApiPaginatedResponse<ContentResource>>(
+      nuxtApp,
+      activeKey,
+      isValidPaginatedContents
+    )
+    if (import.meta.client) lastContentsClientFetchAt = Date.now()
     try {
       const res = await api.getContents(queryParams.value)
+      if (isUnmodifiedEmptyResponse(res) && prevContents) {
+        isOffline.value = false
+        return prevContents
+      }
       isOffline.value = false
+      rememberPreservedAsyncData(nuxtApp, activeKey, res, isValidPaginatedContents)
       return res
     } catch (err) {
-      isOffline.value = true
-      // En caso de fallo de red, retornamos null para activar el dataset mock local
+      const fallback = resolveAsyncDataErrorFallback<ApiPaginatedResponse<ContentResource>>(
+        err,
+        nuxtApp,
+        activeKey,
+        isValidPaginatedContents
+      )
+      if (fallback.preserved && fallback.data) {
+        isOffline.value = false
+        return fallback.data
+      }
+      isOffline.value = !fallback.notFound
       return null
     }
   },
   {
-    watch: [() => route.fullPath],
+    watch: [queryParams],
   }
 )
 
-// Computado de contenidos con fallback local si la API no está disponible
-const displayedContents = computed<ContentResource[]>(() => {
-  if (apiContentsResponse.value?.data && Array.isArray(apiContentsResponse.value.data)) {
-    return apiContentsResponse.value.data
-  }
+if (isValidPaginatedContents(apiContentsResponse.value)) {
+  rememberPreservedAsyncData(nuxtApp, catalogContentsAsyncKey.value, apiContentsResponse.value)
+}
 
-  // MOCK FALLBACK: Filtrar localmente el dataset de muestra
-  let local = [...SAMPLE_GUIDES]
-
-  if (selectedCategory.value) {
-    local = local.filter(
-      item =>
-        item.categorySlug === selectedCategory.value ||
-        item.subcategorySlug === selectedCategory.value
+const hasCurrentContentsPayload = computed(() =>
+  Boolean(
+    getPreservedAsyncData<ApiPaginatedResponse<ContentResource>>(
+      nuxtApp,
+      catalogContentsAsyncKey.value,
+      (r) => isValidPaginatedContents(r) && r.data.length > 0
     )
-  }
+  )
+)
 
-  if (selectedType.value) {
-    local = local.filter(item => item.type?.slug === selectedType.value)
+const displayedContents = computed<ContentResource[]>(() => {
+  if (Array.isArray(apiContentsResponse.value?.data)) {
+    const list = [...apiContentsResponse.value.data]
+    if (selectedSort.value === '-views_count') {
+      list.sort((a, b) => Number(b.views_count || 0) - Number(a.views_count || 0))
+    }
+    return list
   }
-
-  if (searchQuery.value) {
-    const q = searchQuery.value.toLowerCase()
-    local = local.filter(item => {
-      const matchTitle = item.title.toLowerCase().includes(q)
-      const matchExcerpt = (item.excerpt || '').toLowerCase().includes(q)
-      const matchTags = item.tagsList.some(t => t.toLowerCase().includes(q))
-      const matchCmd = (item.commandSnippet || '').toLowerCase().includes(q)
-      return matchTitle || matchExcerpt || matchTags || matchCmd
-    })
-  }
-
-  // Ordenación local
-  if (selectedSort.value === '-published_at') {
-    local.sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
-  } else if (selectedSort.value === '-views_count') {
-    local.sort((a, b) => (b.views_count || 0) - (a.views_count || 0))
-  } else if (selectedSort.value === 'title') {
-    local.sort((a, b) => a.title.localeCompare(b.title))
-  }
-
-  // Paginación local
-  const perPage = 12
-  const start = (currentPage.value - 1) * perPage
-  return local.slice(start, start + perPage)
+  return []
 })
 
-// Recuento total de páginas disponibles (calculado para fallback y acotación segura)
 const totalPages = computed(() => {
-  if (apiContentsResponse.value?.meta?.last_page) {
-    return Math.max(1, apiContentsResponse.value.meta.last_page)
-  }
-
-  // Meta simulada para el fallback
-  let totalCount = SAMPLE_GUIDES.length
-  if (selectedCategory.value) {
-    totalCount = SAMPLE_GUIDES.filter(
-      item =>
-        item.categorySlug === selectedCategory.value ||
-        item.subcategorySlug === selectedCategory.value
-    ).length
-  }
-  const perPage = 12
-  return Math.max(1, Math.ceil(totalCount / perPage))
+  return Math.max(1, apiContentsResponse.value?.meta?.last_page || 1)
 })
 
-// Página activa acotada estrictamente entre 1 y totalPages
 const currentPage = computed(() => {
   return Math.max(1, Math.min(totalPages.value, sanitizedQueryPage.value))
 })
 
 const paginationMeta = computed(() => {
-  if (apiContentsResponse.value?.meta) {
-    const meta = apiContentsResponse.value.meta
+  const meta = apiContentsResponse.value?.meta
+  if (meta) {
     const last = Math.max(1, meta.last_page || 1)
     const current = Math.max(1, Math.min(last, currentPage.value))
     return {
@@ -248,30 +336,16 @@ const paginationMeta = computed(() => {
     }
   }
 
-  // Meta simulada para el fallback
-  let totalCount = SAMPLE_GUIDES.length
-  if (selectedCategory.value) {
-    totalCount = SAMPLE_GUIDES.filter(
-      item =>
-        item.categorySlug === selectedCategory.value ||
-        item.subcategorySlug === selectedCategory.value
-    ).length
-  }
-  const perPage = 12
-  const lastPage = totalPages.value
-  const current = currentPage.value
-
   return {
-    total: totalCount,
-    per_page: perPage,
-    current_page: current,
-    last_page: lastPage,
-    from: totalCount === 0 ? 0 : (current - 1) * perPage + 1,
-    to: Math.min(totalCount, current * perPage),
+    total: displayedContents.value.length,
+    per_page: 12,
+    current_page: 1,
+    last_page: 1,
+    from: displayedContents.value.length > 0 ? 1 : 0,
+    to: displayedContents.value.length,
   }
 })
 
-// Generador de páginas con elipsis
 const visiblePageNumbers = computed(() => {
   const current = paginationMeta.value.current_page
   const last = paginationMeta.value.last_page
@@ -297,30 +371,56 @@ const visiblePageNumbers = computed(() => {
   return range
 })
 
-onMounted(() => {
-  refreshCategories()
-  refresh()
+const getCardHref = (item: ContentResource): string => {
+  return resolveContentHref(item, platform.value.slug)
+}
+
+const getCardBadge = (item: ContentResource): string => {
+  return extractPrimaryCategory(item)?.name || item.type?.name || 'Guía'
+}
+
+let isComponentUnmounted = false
+
+onMounted(async () => {
+  await waitForHydrationComplete(nuxtApp)
+  if (isComponentUnmounted) return
+  if (Date.now() - lastCategoriesClientFetchAt > 3000) {
+    refreshCategories()
+  }
+  if (Date.now() - lastPlatformClientFetchAt > 3000) {
+    refreshPlatformInfo()
+  }
+  if (Date.now() - lastContentsClientFetchAt > 3000) {
+    refresh()
+  }
 })
 
-// Metadatos SEO dinámicos
-useSeoMeta({
-  title: 'Catálogo General de Guías y Tutoriales · La Guía Linux',
-  description: 'Explora el catálogo completo de guías técnicas, manuales paso a paso y chuletas de comandos para la administración de sistemas GNU/Linux.',
-  ogTitle: 'Catálogo General de Guías y Tutoriales · La Guía Linux',
-  ogDescription: 'Explora el catálogo completo de guías técnicas y chuletas de comandos.',
-  ogImage: '/assets/img/covers/cover_guias.webp',
+onUnmounted(() => {
+  isComponentUnmounted = true
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
 })
+
+// Metadatos SEO unificados con useSeoEngine y BreadcrumbList JSON-LD
+useSeoEngine(() => ({
+  title: 'Catálogo General de Guías y Tutoriales',
+  description:
+    'Explora el catálogo completo de guías técnicas, manuales paso a paso y chuletas de comandos para la administración de sistemas GNU/Linux.',
+  canonicalUrl: `https://${GUIDES_CANONICAL_DOMAIN}/guias`,
+  imageUrl: '/assets/img/covers/cover_guias.webp',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Catálogo de Guías', url: '/guias' },
+  ],
+}))
 </script>
 
 <template>
   <div class="min-h-screen py-8">
     <div class="max-w-7xl mx-auto px-4 lg:px-8 space-y-8">
 
-      <!-- ===================================================================== -->
       <!-- 1. HERO CABECERA DEL CATÁLOGO -->
-      <!-- ===================================================================== -->
       <section class="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-6 sm:p-10 shadow-2xl">
-        <div class="absolute -right-8 -bottom-8 opacity-5 font-mono text-9xl font-black select-none pointer-events-none text-emerald-400">
+        <div aria-hidden="true" class="absolute -right-8 -bottom-8 opacity-5 font-mono text-9xl font-black select-none pointer-events-none text-emerald-400">
           #
         </div>
 
@@ -328,7 +428,7 @@ useSeoMeta({
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-bold"
             :class="isNews ? 'bg-orange-500/10 border border-orange-500/20 text-orange-400' : 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400'"
           >
-            <span>📚</span> Catálogo Completo &bull; Referencia Técnica
+            <span aria-hidden="true">📚</span> Catálogo Completo &bull; Referencia Técnica
           </div>
 
           <h1 class="font-heading font-black text-3xl sm:text-5xl text-white tracking-tight leading-tight">
@@ -341,25 +441,28 @@ useSeoMeta({
           </h1>
 
           <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
-            Explora más de 100 guías prácticas organizadas por área funcional: chuletas de comandos, administración de almacenamiento y discos, bastionado de seguridad, redes y mantenimiento.
+            Explora guías prácticas organizadas por área funcional: comandos de terminal, almacenamiento y sistemas de archivos, bastionado de seguridad, redes y administración GNU/Linux.
           </p>
 
           <!-- BUSCADOR CON DEBOUNCE -->
           <div class="pt-2 max-w-xl">
             <div class="relative">
+              <label for="catalog-search-input" class="sr-only">Filtrar catálogo por comando, título o concepto</label>
               <input
-                type="text"
+                id="catalog-search-input"
+                type="search"
                 :value="localSearchInput"
                 @input="handleSearchInput(($event.target as HTMLInputElement).value)"
                 placeholder="Filtrar por comando, título o concepto... (ej: find, ssh, fdisk)"
                 class="w-full rounded-2xl border border-slate-700 bg-slate-950/80 px-4 py-3 pl-11 pr-10 text-xs sm:text-sm text-slate-100 placeholder-slate-400 focus:outline-none transition-all shadow-inner"
                 :class="isNews ? 'focus:border-orange-500 focus:ring-1 focus:ring-orange-500' : 'focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'"
               />
-              <Icon name="lucide:search" class="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+              <Icon name="lucide:search" class="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <button
                 v-if="localSearchInput"
                 type="button"
                 @click="clearSearch"
+                aria-label="Limpiar filtro de texto"
                 class="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white rounded"
                 title="Limpiar búsqueda"
               >
@@ -370,25 +473,22 @@ useSeoMeta({
         </div>
       </section>
 
-      <!-- ===================================================================== -->
       <!-- 2. BARRA DE FILTRADO MULTI-CRITERIO Y CONTROLES -->
-      <!-- ===================================================================== -->
       <section class="rounded-2xl border border-slate-800 bg-slate-950/70 p-5 space-y-5 shadow-xl backdrop-blur-sm" aria-label="Filtros del catálogo">
 
-        <!-- 2.1. PÍLDORAS DE CATEGORÍAS (SCROLL HORIZONTAL) -->
-        <div class="space-y-2">
+        <!-- 2.1. PÍLDORAS DE CATEGORÍAS -->
+        <div v-if="categories.length > 0" class="space-y-2">
           <div class="flex items-center justify-between text-xs font-mono font-bold uppercase tracking-wider text-slate-400">
             <span class="flex items-center gap-2">
               <Icon name="lucide:folder" class="h-3.5 w-3.5 text-emerald-400" />
               Filtrar por Categoría
             </span>
-            <span class="text-[11px] text-slate-500 font-normal">
+            <span class="text-[11px] text-slate-400 font-normal">
               {{ categories.length }} áreas disponibles
             </span>
           </div>
 
           <div class="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-            <!-- Botón Todas -->
             <button
               type="button"
               @click="setCategory('')"
@@ -400,7 +500,6 @@ useSeoMeta({
               <span>Todas</span>
             </button>
 
-            <!-- Categorías individuales -->
             <button
               v-for="cat in categories"
               :key="cat.slug"
@@ -413,10 +512,11 @@ useSeoMeta({
             >
               <span>{{ cat.name }}</span>
               <span
+                v-if="typeof cat.contents_count === 'number'"
                 class="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
                 :class="selectedCategory === cat.slug
                   ? (isNews ? 'bg-orange-500/30 text-orange-200' : 'bg-emerald-500/30 text-emerald-200')
-                  : 'bg-slate-950 text-slate-500'"
+                  : 'bg-slate-950 text-slate-400'"
               >
                 {{ cat.contents_count }}
               </span>
@@ -426,7 +526,6 @@ useSeoMeta({
 
         <!-- 2.2. PÍLDORAS DE TIPO & TOOLBAR DE ORDENACIÓN -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-slate-800/80">
-          <!-- Filtro por Tipo -->
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-mono text-slate-400 mr-1.5">Tipo:</span>
             <button
@@ -443,28 +542,31 @@ useSeoMeta({
             </button>
           </div>
 
-          <!-- Selector de Ordenación y Contador -->
           <div class="flex items-center gap-3 self-end sm:self-center">
             <span class="text-xs font-mono text-slate-400">
               Mostrando {{ paginationMeta.from }}-{{ paginationMeta.to }} de {{ paginationMeta.total }}
             </span>
             <div class="relative">
+              <label for="catalog-sort-select" class="sr-only">Ordenar catálogo</label>
               <select
+                id="catalog-sort-select"
                 :value="selectedSort"
                 @change="setSort(($event.target as HTMLSelectElement).value)"
                 class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 pr-8 text-xs text-slate-200 focus:outline-none appearance-none cursor-pointer font-medium"
                 :class="isNews ? 'focus:border-orange-500' : 'focus:border-emerald-500'"
               >
                 <option value="-published_at">Más recientes</option>
+                <option value="published_at">Más antiguos</option>
                 <option value="-views_count">Más leídos / Populares</option>
                 <option value="title">Alfabético (A-Z)</option>
+                <option value="-title">Alfabético (Z-A)</option>
               </select>
               <Icon name="lucide:chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
         </div>
 
-        <!-- 2.3. FILTROS ACTIVOS CON BOTÓN DE LIMPIAR -->
+        <!-- 2.3. FILTROS ACTIVOS -->
         <div v-if="selectedCategory || selectedType || searchQuery" class="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/60">
           <span class="text-[11px] font-mono uppercase text-slate-400">Filtros activos:</span>
 
@@ -472,17 +574,17 @@ useSeoMeta({
             :class="isNews ? 'border-orange-500/30 bg-orange-500/10 text-orange-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'"
           >
             Categoría: {{ categories.find(c => c.slug === selectedCategory)?.name || selectedCategory }}
-            <button type="button" @click="setCategory('')" class="hover:text-white p-0.5 cursor-pointer">✕</button>
+            <button type="button" aria-label="Quitar filtro de categoría" @click="setCategory('')" class="hover:text-white p-0.5 cursor-pointer">✕</button>
           </span>
 
           <span v-if="selectedType" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-slate-700 bg-slate-800 text-xs font-mono text-slate-200">
-            Tipo: {{ contentTypes.find(t => t.slug === selectedType)?.name }}
-            <button type="button" @click="setType('')" class="hover:text-white p-0.5 cursor-pointer">✕</button>
+            Tipo: {{ contentTypes.find(t => t.slug === selectedType)?.name || selectedType }}
+            <button type="button" aria-label="Quitar filtro de tipo" @click="setType('')" class="hover:text-white p-0.5 cursor-pointer">✕</button>
           </span>
 
           <span v-if="searchQuery" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-xs font-mono text-sky-300">
             Búsqueda: "{{ searchQuery }}"
-            <button type="button" @click="clearSearch" class="hover:text-white p-0.5 cursor-pointer">✕</button>
+            <button type="button" aria-label="Quitar filtro de búsqueda" @click="clearSearch" class="hover:text-white p-0.5 cursor-pointer">✕</button>
           </span>
 
           <button
@@ -496,13 +598,11 @@ useSeoMeta({
 
       </section>
 
-      <!-- ===================================================================== -->
       <!-- 3. GRID DE TARJETAS DE CONTENIDOS -->
-      <!-- ===================================================================== -->
       <section aria-label="Listado de guías y tutoriales">
 
         <!-- SKELETON LOADING -->
-        <div v-if="status === 'pending'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div v-if="status === 'pending' && !hasCurrentContentsPayload" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <div
             v-for="i in 6"
             :key="i"
@@ -524,22 +624,26 @@ useSeoMeta({
           v-else-if="displayedContents.length === 0"
           class="rounded-3xl border border-slate-800 bg-slate-950 p-12 text-center space-y-4 shadow-xl"
         >
-          <div class="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900 border border-slate-800 text-3xl">
+          <div class="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900 border border-slate-800 text-3xl" aria-hidden="true">
             🔍
           </div>
           <h2 class="font-heading text-xl font-bold text-white">
-            No se encontraron guías
+            {{ isOffline ? 'No se pudo conectar con la API de contenidos' : 'No se encontraron guías' }}
           </h2>
           <p class="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-            No hay publicaciones que coincidan con los criterios de filtrado seleccionados. Prueba a buscar con otros términos o restablece los filtros.
+            {{
+              isOffline
+                ? 'Verifica tu conexión e inténtalo nuevamente.'
+                : 'No hay publicaciones que coincidan con los criterios de filtrado seleccionados. Prueba a buscar con otros términos o restablece los filtros.'
+            }}
           </p>
           <button
             type="button"
-            @click="resetAllFilters"
+            @click="isOffline ? refresh() : resetAllFilters()"
             class="px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer"
             :class="isNews ? 'bg-orange-500 hover:bg-orange-400 text-black' : 'bg-emerald-500 hover:bg-emerald-400 text-black'"
           >
-            Restablecer todos los filtros
+            {{ isOffline ? 'Reintentar' : 'Restablecer todos los filtros' }}
           </button>
         </div>
 
@@ -559,11 +663,11 @@ useSeoMeta({
                     ? 'bg-orange-500/15 border-orange-500/30 text-orange-400'
                     : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'"
                 >
-                  {{ (content as any).subcategoryName || (content as any).categoryName || content.type?.name || 'Guía' }}
+                  {{ getCardBadge(content) }}
                 </span>
 
                 <div class="flex items-center gap-2 font-mono text-[11px] text-slate-400">
-                  <span>⏱ {{ (content as any).readingTime || '6 min' }}</span>
+                  <span>⏱ {{ estimateReadingLabel(content) }}</span>
                   <span>&bull;</span>
                   <span>📑 {{ content.pages_count || 1 }} pág.</span>
                 </div>
@@ -573,42 +677,51 @@ useSeoMeta({
               <h2 class="font-heading text-lg font-bold text-white transition-colors leading-snug line-clamp-2"
                 :class="isNews ? 'group-hover:text-orange-400' : 'group-hover:text-emerald-400'"
               >
-                <NuxtLink :to="`/guia/${content.slug}`">
+                <a v-if="isExternalHref(getCardHref(content))" :href="getCardHref(content)">
+                  {{ content.title }}
+                </a>
+                <NuxtLink v-else :to="getCardHref(content)">
                   {{ content.title }}
                 </NuxtLink>
               </h2>
 
               <!-- EXTRACTO -->
               <p class="text-xs text-slate-400 leading-relaxed line-clamp-3">
-                {{ content.excerpt }}
+                {{ content.excerpt || content.seo_description }}
               </p>
-
-              <!-- COMANDO CLAVE (SI EXISTE) -->
-              <div
-                v-if="(content as any).commandSnippet"
-                class="rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 font-mono text-xs text-slate-300 flex items-center justify-between"
-              >
-                <code class="truncate text-emerald-400 font-bold">
-                  $ {{ (content as any).commandSnippet }}
-                </code>
-                <span class="text-[9px] text-slate-500 uppercase shrink-0 ml-2">CLI</span>
-              </div>
             </div>
 
-            <!-- PIE DE TARJETA CON ETIQUETAS Y BOTÓN -->
+            <!-- PIE DE TARJETA CON FECHA / ETIQUETAS Y BOTÓN -->
             <div class="pt-4 mt-4 border-t border-slate-800/80 flex items-center justify-between gap-2">
-              <div class="flex flex-wrap gap-1 max-w-[65%]">
-                <span
-                  v-for="tag in ((content as any).tagsList || []).slice(0, 3)"
-                  :key="tag"
-                  class="text-[10px] font-mono text-slate-400 hover:text-white"
-                >
-                  #{{ tag }}
+              <div class="flex flex-wrap items-center gap-1.5 max-w-[65%]">
+                <template v-if="extractContentTags(content).length > 0">
+                  <NuxtLink
+                    v-for="tag in extractContentTags(content).slice(0, 3)"
+                    :key="tag.slug"
+                    :to="`/etiqueta/${tag.slug}`"
+                    class="text-[10px] font-mono text-slate-400 hover:text-white"
+                  >
+                    #{{ tag.slug }}
+                  </NuxtLink>
+                </template>
+                <span v-else class="text-[11px] font-mono text-slate-400">
+                  {{ formatDate(content.published_at) || 'Publicado' }}
+                  <template v-if="content.views_count"> · 👁 {{ content.views_count }}</template>
                 </span>
               </div>
 
+              <a
+                v-if="isExternalHref(getCardHref(content))"
+                :href="getCardHref(content)"
+                class="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-wider transition-colors"
+                :class="isNews ? 'text-orange-400 hover:text-orange-300' : 'text-emerald-400 hover:text-emerald-300'"
+              >
+                <span>Leer</span>
+                <Icon name="lucide:arrow-right" class="h-3.5 w-3.5" />
+              </a>
               <NuxtLink
-                :to="`/guia/${content.slug}`"
+                v-else
+                :to="getCardHref(content)"
                 class="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-wider transition-colors"
                 :class="isNews ? 'text-orange-400 hover:text-orange-300' : 'text-emerald-400 hover:text-emerald-300'"
               >
@@ -621,15 +734,12 @@ useSeoMeta({
 
       </section>
 
-      <!-- ===================================================================== -->
       <!-- 4. CONTROLES DE PAGINACIÓN -->
-      <!-- ===================================================================== -->
       <nav
         v-if="paginationMeta.last_page > 1"
         aria-label="Paginación de resultados"
         class="flex items-center justify-center gap-1.5 pt-6 pb-12"
       >
-        <!-- Página Anterior -->
         <button
           type="button"
           :disabled="paginationMeta.current_page <= 1"
@@ -642,11 +752,10 @@ useSeoMeta({
           &larr; Anterior
         </button>
 
-        <!-- Botones Numéricos -->
         <template v-for="(pageNum, idx) in visiblePageNumbers" :key="idx">
           <span
             v-if="pageNum === '...'"
-            class="px-2 text-slate-600 font-mono text-xs"
+            class="px-2 text-slate-500 font-mono text-xs"
           >
             &hellip;
           </span>
@@ -664,7 +773,6 @@ useSeoMeta({
           </button>
         </template>
 
-        <!-- Página Siguiente -->
         <button
           type="button"
           :disabled="paginationMeta.current_page >= paginationMeta.last_page"

@@ -8,8 +8,13 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "env:guias": "cp .env-guias .env",
-    "env:noticias": "cp .env-noticias .env"
+    "env:guias": "test -f .env-guias && cp .env-guias .env || cp .env-guias.example .env",
+    "env:noticias": "test -f .env-noticias && cp .env-noticias .env || cp .env-noticias.example .env",
+    "feeds:refresh": "node scripts/refresh_static_feeds.mjs",
+    "test:audit": "node tests/production-audit.mjs",
+    "test:stress": "node tests/stress/runner.mjs",
+    "test:e2e": "node tests/e2e/runner.mjs",
+    "test": "node tests/production-audit.mjs && node tests/stress/runner.mjs && node tests/e2e/runner.mjs"
   },
   "dependencies": {
     "@pinia/nuxt": "^1.0.2",

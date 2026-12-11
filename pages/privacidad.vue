@@ -2,39 +2,20 @@
 <script setup lang="ts">
 const { platform } = usePlatform()
 
-const title = computed(() => `Política de Privacidad y RGPD · ${platform.value.name}`)
-const description = 'Política de privacidad conforme al RGPD (UE 2016/679) y LOPDGDD 3/2018. Principio de minimización, navegación libre sin registro y ejercicio de derechos ARCO+.'
+const description =
+  'Política de privacidad conforme al RGPD (UE 2016/679) y LOPDGDD 3/2018. Principio de minimización, navegación libre sin registro y ejercicio de derechos ARCO+.'
 
-useHead({
-  title: title.value,
-  meta: [
-    { name: 'description', content: description },
-    { property: 'og:title', content: title.value },
-    { property: 'og:description', content: description },
-    { property: 'og:type', content: 'website' },
-    { name: 'twitter:card', content: 'summary_large_image' },
-    { name: 'twitter:site', content: '@raupulus' },
-    { name: 'twitter:creator', content: '@raupulus' },
+useSeoEngine(() => ({
+  title: 'Política de Privacidad y RGPD',
+  description,
+  canonicalUrl: `https://${platform.value.domain}/privacidad`,
+  imageUrl: '/assets/img/covers/cover_privacidad.webp',
+  schemaType: 'WebPage',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Política de Privacidad', url: '/privacidad' },
   ],
-  link: [
-    { rel: 'canonical', href: `https://${platform.value.domain}/privacidad` },
-  ],
-})
-
-useHead({
-  script: [
-    {
-      type: 'application/ld+json',
-      innerHTML: JSON.stringify({
-        '@context': 'https://schema.org',
-        '@type': 'WebPage',
-        name: title.value,
-        description,
-        url: `https://${platform.value.domain}/privacidad`,
-      }),
-    },
-  ],
-})
+}))
 
 const sections = [
   { id: 'responsable', num: '01', title: 'Responsable del Tratamiento' },
@@ -96,7 +77,7 @@ const sections = [
       </aside>
 
       <!-- ARTÍCULOS PRINCIPALES -->
-      <main class="lg:col-span-8 space-y-10 text-slate-300 text-sm leading-relaxed">
+      <div class="lg:col-span-8 space-y-10 text-slate-300 text-sm leading-relaxed">
         <!-- 01: RESPONSABLE -->
         <section id="responsable" class="bg-slate-900/60 border border-slate-800/90 rounded-2xl p-6 sm:p-8 space-y-4 scroll-mt-24">
           <h2 class="text-xl sm:text-2xl font-bold text-white font-heading flex items-center gap-3">
@@ -268,7 +249,7 @@ const sections = [
             Conforme al artículo 32 del RGPD, aplicamos medidas técnicas y organizativas rigurosas: cifrado TLS 1.3 en todas las comunicaciones, cabeceras HSTS activas, principio de mínimo privilegio en servidores y copias de seguridad aisladas.
           </p>
         </section>
-      </main>
+      </div>
     </div>
   </div>
 </template>

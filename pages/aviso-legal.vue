@@ -1,46 +1,21 @@
 <!-- pages/aviso-legal.vue -->
 <script setup lang="ts">
-const { platform, isGuides } = usePlatform()
+const { platform } = usePlatform()
 
-const title = computed(() => `Aviso Legal y Licenciamiento Dual · ${platform.value.name}`)
-const description = 'Aviso legal, información societaria e identificativa, condiciones de uso, régimen de doble licencia GNU AGPLv3 / CC BY-SA 4.0 y exención de responsabilidad técnica.'
+const description =
+  'Aviso legal, información identificativa, condiciones de uso, régimen de doble licencia GNU AGPLv3 / CC BY-SA 4.0 y exención de responsabilidad técnica.'
 
-useHead({
-  title: title.value,
-  meta: [
-    { name: 'description', content: description },
-    { property: 'og:title', content: title.value },
-    { property: 'og:description', content: description },
-    { property: 'og:type', content: 'website' },
-    { name: 'twitter:card', content: 'summary_large_image' },
-    { name: 'twitter:site', content: '@raupulus' },
-    { name: 'twitter:creator', content: '@raupulus' },
+useSeoEngine(() => ({
+  title: 'Aviso Legal y Licenciamiento Dual',
+  description,
+  canonicalUrl: `https://${platform.value.domain}/aviso-legal`,
+  imageUrl: '/assets/img/covers/cover_legal.webp',
+  schemaType: 'WebPage',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Aviso Legal', url: '/aviso-legal' },
   ],
-  link: [
-    { rel: 'canonical', href: `https://${platform.value.domain}/aviso-legal` },
-  ],
-})
-
-// Schema.org WebPage JSON-LD
-useHead({
-  script: [
-    {
-      type: 'application/ld+json',
-      innerHTML: JSON.stringify({
-        '@context': 'https://schema.org',
-        '@type': 'WebPage',
-        name: title.value,
-        description,
-        url: `https://${platform.value.domain}/aviso-legal`,
-        publisher: {
-          '@type': 'Organization',
-          name: platform.value.name,
-          url: `https://${platform.value.domain}/`,
-        },
-      }),
-    },
-  ],
-})
+}))
 
 const sections = [
   { id: 'titular', num: '01', title: 'Datos Identificativos del Titular' },
@@ -103,7 +78,7 @@ const sections = [
       </aside>
 
       <!-- CONTENIDO PRINCIPAL -->
-      <main class="lg:col-span-8 space-y-10 text-slate-300 text-sm leading-relaxed">
+      <div class="lg:col-span-8 space-y-10 text-slate-300 text-sm leading-relaxed">
         <!-- SECCIÓN 1: DATOS IDENTIFICATIVOS -->
         <section id="titular" class="bg-slate-900/60 border border-slate-800/90 rounded-2xl p-6 sm:p-8 space-y-4 scroll-mt-24">
           <h2 class="text-xl sm:text-2xl font-bold text-white font-heading flex items-center gap-3">
@@ -256,7 +231,7 @@ const sections = [
             Para cualquier litigio o controversia que pudiera suscitarse, las partes acuerdan someterse, con renuncia expresa a cualquier otro fuero, a los Juzgados y Tribunales de la provincia de Cádiz (España).
           </p>
         </section>
-      </main>
+      </div>
     </div>
   </div>
 </template>

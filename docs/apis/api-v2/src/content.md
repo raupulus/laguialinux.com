@@ -678,5 +678,4 @@ del listado.
 | `GET /platforms/{slug}/content/type/{tipo}` | Es `GET /platforms/{slug}/contents?type={tipo}` |
 
 ---
-
 > Creado: 2026-08-30 · Última revisión: 2026-09-27

@@ -100,4 +100,5 @@ export interface NewsletterSubscriptionPayload {
   email: string
   name?: string | null
   platform_id?: number
+  privacy_accepted?: boolean
 }

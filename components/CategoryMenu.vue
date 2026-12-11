@@ -1,42 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { DEFAULT_CATEGORIES } from '~/utils/categoriesData'
 import type { CategoryResource } from '~/types'
+
+const props = withDefaults(
+  defineProps<{
+    loading?: boolean
+  }>(),
+  {
+    loading: false,
+  }
+)
 
 const { platform, isGuides, isNews } = usePlatform()
 const nav = useNavigationStore()
 const route = useRoute()
-const { getCategories } = useApiClient()
 
-// 1. OBTENCIÓN REACTIVA DE CATEGORÍAS VÍA API V2 CON FALLBACK TRANSPARENTE
-const categoriesCache = useState<any>(`categories-menu-cache-${platform.value.slug}`, () => null)
-
-const { data: apiResponse, status: apiStatus, error: apiError, refresh: refreshCategories } = await useAsyncData(
-  `categories-menu-${platform.value.slug}`,
-  async () => {
-    try {
-      const res = await getCategories()
-      if (Array.isArray(res?.data) && res.data.length > 0) {
-        categoriesCache.value = res
-        return res
-      }
-      return categoriesCache.value || res
-    } catch {
-      return categoriesCache.value || null
-    }
-  }
-)
-
+// 1. CATEGORÍAS REACTIVAS SINCRONIZADAS DESDE APPHEADER / PINIA STORE (SIN DOBLE FETCH NI HYDRATION MISMATCH)
 const rawCategories = computed<CategoryResource[]>(() => {
-  const remote = apiResponse.value?.data
-  if (Array.isArray(remote) && remote.length > 0) {
-    return remote
-  }
-  const fallback = DEFAULT_CATEGORIES[platform.value.slug]
-  if (Array.isArray(fallback) && fallback.length > 0) {
-    return fallback
-  }
-  return DEFAULT_CATEGORIES.laguialinux || []
+  return Array.isArray(nav.categories) ? nav.categories : []
 })
 
 // 2. SELECCIÓN DE RAÍZ ACTIVA
@@ -348,7 +329,6 @@ onMounted(() => {
   checkViewport()
   window.addEventListener('resize', checkViewport)
   window.addEventListener('keydown', handleKeyDown)
-  refreshCategories()
 })
 
 onBeforeUnmount(() => {
@@ -383,7 +363,8 @@ onBeforeUnmount(() => {
       <div
         v-if="isDesktopMenuVisible"
         ref="desktopDropdownRef"
-        role="menu"
+        role="dialog"
+        aria-modal="false"
         aria-label="Directorio y taxonomía de categorías"
         class="absolute left-0 right-0 top-full z-50 mt-1 mx-auto max-w-7xl px-4 lg:px-8 hidden md:block"
       >
@@ -415,6 +396,7 @@ onBeforeUnmount(() => {
                   ref="searchInputRef"
                   v-model="searchQuery"
                   type="text"
+                  aria-label="Filtrar subcategorías"
                   placeholder="Filtrar subcategorías..."
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-9 py-1.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none transition-colors"
                   :class="isNews ? 'focus:border-orange-500' : 'focus:border-emerald-500'"
@@ -462,6 +444,8 @@ onBeforeUnmount(() => {
                 :key="cat.slug"
                 type="button"
                 role="tab"
+                :id="`cat-tab-${cat.slug}`"
+                aria-controls="subcategory-panel"
                 :aria-selected="activeRootSlug === cat.slug"
                 @mouseenter="selectCategory(cat.slug)"
                 @click="selectCategory(cat.slug)"
@@ -498,8 +482,8 @@ onBeforeUnmount(() => {
             <div
               v-if="activeRootCategory"
               id="subcategory-panel"
-              role="region"
-              aria-label="Subcategorías de la categoría seleccionada"
+              role="tabpanel"
+              :aria-labelledby="`cat-tab-${activeRootCategory.slug}`"
               class="col-span-7 flex flex-col justify-between"
             >
               <div>
@@ -591,14 +575,19 @@ onBeforeUnmount(() => {
                   Explora las publicaciones por categoría
                 </span>
                 <NuxtLink
-                  :to="isNews ? '/categoria/distribuciones' : '/guias'"
+                  :to="isNews ? '/buscar' : '/guias'"
                   @click="closeMenu"
                   class="text-slate-300 hover:text-white hover:underline flex items-center gap-1 font-semibold"
                 >
-                  Ver catálogo completo
+                  {{ isNews ? 'Buscador avanzado de noticias' : 'Ver catálogo completo' }}
                   <Icon name="lucide:arrow-right" class="h-3 w-3" />
                 </NuxtLink>
               </div>
+            </div>
+
+            <div v-else class="col-span-7 flex items-center justify-center text-xs font-mono text-slate-400 py-12">
+              <span v-if="props.loading">Cargando taxonomía desde la API V2...</span>
+              <span v-else>No hay categorías publicadas disponibles en este momento.</span>
             </div>
 
           </div>
@@ -716,12 +705,12 @@ onBeforeUnmount(() => {
                 <span>Portada de Noticias</span>
               </NuxtLink>
               <NuxtLink
-                to="/categoria/distribuciones"
+                to="/buscar"
                 @click="closeMenu"
                 class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-900"
               >
-                <Icon name="lucide:disc" class="h-4 w-4 text-orange-400" />
-                <span>Distribuciones</span>
+                <Icon name="lucide:search" class="h-4 w-4 text-orange-400" />
+                <span>Buscador de Noticias</span>
               </NuxtLink>
               <NuxtLink
                 to="/contacto"

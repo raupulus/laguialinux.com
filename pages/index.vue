@@ -13,7 +13,7 @@ useSeoEngine(() => ({
 </script>
 
 <template>
-  <main class="min-h-[calc(100vh-16rem)]">
+  <div class="min-h-[calc(100vh-16rem)]">
     <!-- PORTADA 1: LA GUÍA LINUX (GUÍAS & TUTORIALES) -->
     <HomeGuides v-if="isGuides" />
 
@@ -25,9 +25,9 @@ useSeoEngine(() => ({
       <div class="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30 mb-4">
         <Icon name="lucide:alert-triangle" class="h-8 w-8" />
       </div>
-      <h2 class="font-heading text-2xl font-bold text-white">
+      <h1 class="font-heading text-2xl font-bold text-white">
         Plataforma no reconocida
-      </h2>
+      </h1>
       <p class="mt-2 text-sm text-slate-400">
         El slug de plataforma configurado en el archivo <code class="font-mono text-amber-400">.env</code> (<code class="font-mono text-white">{{ platform.slug }}</code>) no coincide con los portales autorizados (<code class="font-mono text-emerald-400">laguialinux</code> o <code class="font-mono text-orange-400">news</code>).
       </p>
@@ -36,5 +36,5 @@ useSeoEngine(() => ({
         <span class="rounded bg-slate-800 px-3 py-1.5 text-slate-300">pnpm env:noticias</span>
       </div>
     </div>
-  </main>
+  </div>
 </template>

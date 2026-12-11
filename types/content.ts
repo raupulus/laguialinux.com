@@ -86,16 +86,18 @@ export interface ContentPageResource extends ContentPageSummary {
 }
 
 export interface ContentSeoResource {
-  description: string
-  keywords: string
-  robots: string
-  revisit_after: string
-  distribution: string
-  og_title: string
-  og_type: string
-  twitter_card: string
-  twitter_creator: string
-  image?: SocialImageResource | null
+  title?: string | null
+  canonical_url?: string | null
+  description: string | null
+  keywords: string | string[] | null
+  robots: string | null
+  revisit_after?: string | null
+  distribution?: string | null
+  og_title: string | null
+  og_type?: string | null
+  twitter_card?: string | null
+  twitter_creator?: string | null
+  image?: SocialImageResource | string | null
   image_alt?: string | null
 }
 
@@ -125,10 +127,45 @@ export interface ContentTaxonomiesResource {
   }>
 }
 
+export interface ContentFileResource {
+  id: number
+  name: string
+  title?: string | null
+  alt?: string | null
+  type: string
+  is_image: boolean
+  size?: number | null
+  width?: number | null
+  height?: number | null
+  url: string
+  download_url: string
+}
+
+export interface ContentMetadataResource {
+  web?: string | null
+  youtube_video?: string | null
+  youtube_video_id?: string | null
+  youtube_channel?: string | null
+  github?: string | null
+  gitlab?: string | null
+  github_repo?: string | null
+  telegram_channel?: string | null
+  mastodon?: string | null
+  twitter?: string | null
+  difficulty?: string | null
+  reading_time_minutes?: number | null
+  prerequisites?: string[] | string | null
+  distros_tested?: string[] | string | null
+  testedDistros?: string[] | string | null
+  sources?: Array<{ title: string; url: string }> | null
+  [key: string]: unknown
+}
+
 export interface ContentDetailResource extends ContentResource {
-  pages: ContentPageSummary[]
+  pages: Array<ContentPageSummary & { body?: string | Record<string, unknown> }>
   first_page: ContentPageResource | null
   seo?: ContentSeoResource | null
+  metadata?: ContentMetadataResource | null
   taxonomies?: ContentTaxonomiesResource | null
   technologies?: Array<{
     id: number
@@ -137,6 +174,7 @@ export interface ContentDetailResource extends ContentResource {
     color: string
     image: string | null
   }>
+  files?: ContentFileResource[]
   related?: ContentResource[]
 }
 

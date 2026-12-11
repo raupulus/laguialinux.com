@@ -7,6 +7,7 @@ export interface PlatformConfig {
   tagline: string
   apiBaseUrl: string
   themeAccent: 'emerald' | 'orange' | 'blue' | string
+  seoIndexing: boolean
   features: {
     tools: boolean
     cveAlerts: boolean

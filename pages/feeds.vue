@@ -1,24 +1,32 @@
 <!-- pages/feeds.vue -->
 <script setup lang="ts">
-const { platform, isGuides, isNews } = usePlatform()
+import type { ApiResponse, CategoryResource } from '~/types'
+import {
+  getPreservedAsyncData,
+  isUnmodifiedEmptyResponse,
+  rememberPreservedAsyncData,
+  resolveAsyncDataErrorFallback,
+  waitForHydrationComplete,
+} from '~/utils/asyncDataFallback'
 
-const title = computed(() => `Directorio de Canales RSS 2.0 y Atom 1.0 · ${platform.value.name}`)
-const description = 'Sindicación abierta y descentralizada sin algoritmos. Copia los canales RSS globales y por categoría para tu agregador (Newsboat, Thunderbird, FreshRSS, Feedly).'
+const nuxtApp = useNuxtApp()
+const { platform, isNews } = usePlatform()
+const api = useApiClient()
 
-useHead({
-  title: title.value,
-  meta: [
-    { name: 'description', content: description },
-    { property: 'og:title', content: title.value },
-    { property: 'og:description', content: description },
-    { property: 'og:type', content: 'website' },
+const description =
+  'Sindicación abierta y descentralizada sin algoritmos. Copia los canales RSS globales y por categoría para tu agregador (Newsboat, Thunderbird, FreshRSS, Feedly).'
+
+useSeoEngine(() => ({
+  title: 'Directorio de Canales RSS 2.0 y Atom 1.0',
+  description,
+  canonicalUrl: `https://${platform.value.domain}/feeds`,
+  imageUrl: '/assets/img/covers/cover_feeds.webp',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Canales RSS y Atom', url: '/feeds' },
   ],
-  link: [
-    { rel: 'canonical', href: `https://${platform.value.domain}/feeds` },
-  ],
-})
+}))
 
-// Feed Channels List
 interface FeedCard {
   id: string
   title: string
@@ -28,89 +36,119 @@ interface FeedCard {
   path: string
 }
 
-const guidesFeeds: FeedCard[] = [
-  {
-    id: 'global',
-    title: 'Todas las Guías y Tutoriales',
-    badge: 'Principal',
-    format: 'RSS 2.0 + Atom',
-    description: 'El canal maestro que recopila absolutamente todas las nuevas guías, chuletas y artículos técnicos publicados.',
-    path: '/feed.xml',
-  },
-  {
-    id: 'comandos',
-    title: 'Comandos y Chuletas CLI',
-    badge: 'Temático',
-    format: 'RSS 2.0',
-    description: 'Nuevas referencias rápidas de comandos esenciales, sintaxis de herramientas GNU y tablas de uso de terminal.',
-    path: '/comandos/feed.xml',
-  },
-  {
-    id: 'almacenamiento',
-    title: 'Discos y Almacenamiento',
-    badge: 'Temático',
-    format: 'RSS 2.0',
-    description: 'Formateo seguro, particionado con fdisk/gdisk, LVM y reparación con e2fsck/badblocks.',
-    path: '/almacenamiento/feed.xml',
-  },
-  {
-    id: 'seguridad',
-    title: 'Seguridad y Hardening',
-    badge: 'Temático',
-    format: 'RSS 2.0',
-    description: 'SSH sin clave, auditoría con Nmap, cifrado LUKS, cortafuegos iptables/nftables y bastionado.',
-    path: '/seguridad/feed.xml',
-  },
-  {
-    id: 'redes',
-    title: 'Redes y Servidores',
-    badge: 'Temático',
-    format: 'RSS 2.0',
-    description: 'Configuración de interfaces, DNS, DHCP, WireGuard VPN, servidores Nginx y sockets.',
-    path: '/redes/feed.xml',
-  },
-]
+// Carga dinámica de categorías reales de la plataforma activa
+const feedsCategoriesAsyncKey = `feeds-categories-${platform.value.slug}`
+const isValidCategoriesResponse = (
+  candidate: unknown
+): candidate is ApiResponse<CategoryResource[]> =>
+  Boolean(candidate && typeof candidate === 'object' && Array.isArray((candidate as any).data))
 
-const newsFeeds: FeedCard[] = [
-  {
-    id: 'global-news',
-    title: 'Todas las Noticias de Linux',
-    badge: 'Principal News',
-    format: 'RSS 2.0',
-    description: 'Toda la actualidad en vivo: comunicados del kernel, lanzamientos de distribuciones, hardware y seguridad.',
-    path: '/feed.xml',
-  },
-  {
-    id: 'kernel',
-    title: 'Kernel Watcher & Versiones',
-    badge: 'Especializado',
-    format: 'RSS 2.0',
-    description: 'Avisos ante cada nueva versión Release Candidate, Mainline o actualización LTS en Kernel.org.',
-    path: '/kernel-linux/feed.xml',
-  },
-  {
-    id: 'cve',
-    title: 'Alertas de Ciberseguridad y CVE',
-    badge: 'Alertas CVE',
-    format: 'RSS 2.0',
-    description: 'Avisos críticos de seguridad en paquetes base de Linux, puntuaciones CVSS y soluciones de mitigación.',
-    path: '/ciberseguridad/feed.xml',
-  },
-  {
-    id: 'distros',
-    title: 'Distribuciones GNU/Linux',
-    badge: 'Temático',
-    format: 'RSS 2.0',
-    description: 'Lanzamientos y novedades de Debian, Arch, Fedora, Ubuntu, openSUSE y proyectos derivados.',
-    path: '/distribuciones/feed.xml',
-  },
-]
+const { data: categoriesResponse, refresh: refreshCategories } = await useAsyncData<
+  ApiResponse<CategoryResource[]> | null
+>(feedsCategoriesAsyncKey, async () => {
+  const prevCategories = getPreservedAsyncData<ApiResponse<CategoryResource[]>>(
+    nuxtApp,
+    feedsCategoriesAsyncKey,
+    isValidCategoriesResponse
+  )
+  try {
+    const res = await api.getCategories()
+    if (isUnmodifiedEmptyResponse(res) && prevCategories) return prevCategories
+    rememberPreservedAsyncData(nuxtApp, feedsCategoriesAsyncKey, res, isValidCategoriesResponse)
+    return res
+  } catch (err) {
+    const fallback = resolveAsyncDataErrorFallback<ApiResponse<CategoryResource[]>>(
+      err,
+      nuxtApp,
+      feedsCategoriesAsyncKey,
+      isValidCategoriesResponse
+    )
+    return fallback.data
+  }
+})
 
-// Interactive clipboard copy with feedback
+if (isValidCategoriesResponse(categoriesResponse.value)) {
+  rememberPreservedAsyncData(nuxtApp, feedsCategoriesAsyncKey, categoriesResponse.value)
+}
+
+let isComponentUnmounted = false
+
+onMounted(async () => {
+  await waitForHydrationComplete(nuxtApp)
+  if (!isComponentUnmounted) {
+    refreshCategories()
+  }
+})
+
+onUnmounted(() => {
+  isComponentUnmounted = true
+})
+
+const activeFeeds = computed<FeedCard[]>(() => {
+  const globalRssCard: FeedCard = isNews.value
+    ? {
+        id: 'global-news',
+        title: 'Todas las Noticias de GNU/Linux (RSS 2.0)',
+        badge: 'Principal RSS',
+        format: 'RSS 2.0',
+        description:
+          'Toda la actualidad en vivo: comunicados del kernel, lanzamientos de distribuciones, hardware y ciberseguridad.',
+        path: '/feed.xml',
+      }
+    : {
+        id: 'global-guides',
+        title: 'Todas las Guías, Manuales y Blog (RSS 2.0)',
+        badge: 'Principal RSS',
+        format: 'RSS 2.0',
+        description:
+          'El canal maestro RSS 2.0 que recopila todas las nuevas guías paso a paso, referencias de terminal y artículos del blog publicados.',
+        path: '/feed.xml',
+      }
+
+  const globalAtomCard: FeedCard = isNews.value
+    ? {
+        id: 'global-news-atom',
+        title: 'Canal Atom 1.0 de Noticias GNU/Linux',
+        badge: 'Principal Atom',
+        format: 'Atom 1.0',
+        description:
+          'Feed estándar RFC 4287 (Atom 1.0) sincronizado con todas las noticias, parches del kernel y alertas de seguridad.',
+        path: '/atom.xml',
+      }
+    : {
+        id: 'global-guides-atom',
+        title: 'Canal Atom 1.0 de Guías y Blog Técnico',
+        badge: 'Principal Atom',
+        format: 'Atom 1.0',
+        description:
+          'Feed estándar RFC 4287 (Atom 1.0) sincronizado con las últimas guías técnicas, chuletas CLI y artículos de La Guía Linux.',
+        path: '/atom.xml',
+      }
+
+  const remoteCategories: CategoryResource[] = Array.isArray(categoriesResponse.value?.data)
+    ? categoriesResponse.value!.data
+    : []
+
+  const categoryCards: FeedCard[] = remoteCategories.map((cat) => ({
+    id: `cat-${cat.slug}`,
+    title: cat.name,
+    badge: typeof cat.contents_count === 'number' ? `Temático (${cat.contents_count})` : 'Temático',
+    format: 'RSS 2.0',
+    description:
+      cat.description ||
+      (isNews.value
+        ? `Canal especializado de noticias y novedades sobre ${cat.name}.`
+        : `Canal especializado con nuevas guías técnicas y manuales de ${cat.name}.`),
+    path: `/${cat.slug}/feed.xml`,
+  }))
+
+  return [globalRssCard, globalAtomCard, ...categoryCards]
+})
+
 const copiedFeedId = ref<string | null>(null)
 
 function copyFeedUrl(id: string, url: string) {
-  if (navigator?.clipboard) {
+  if (import.meta.client && navigator?.clipboard) {
     navigator.clipboard.writeText(url)
     copiedFeedId.value = id
     setTimeout(() => {
@@ -130,13 +168,13 @@ function copyFeedUrl(id: string, url: string) {
           ? 'bg-orange-500/10 border-orange-500/20 text-orange-400'
           : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'"
       >
-        <span>📡</span> Sindicación Abierta y Descentralizada
+        <span aria-hidden="true">📡</span> Sindicación Abierta y Descentralizada
       </div>
       <h1 class="text-3xl sm:text-5xl font-black text-white tracking-tight font-heading">
         Directorio de Canales RSS 2.0 y Atom 1.0
       </h1>
-      <p class="text-slate-400 text-sm leading-relaxed max-w-3xl">
-        Sin algoritmos de recomendación opacos, sin rastreo invasivo y sin depender de redes sociales propietarias. Añade nuestros canales a tu lector de feeds preferido y mantente informado al instante cada vez que publiquemos una nueva guía o noticia técnica.
+      <p class="text-slate-300 text-sm leading-relaxed max-w-3xl">
+        Sin algoritmos de recomendación opacos, sin rastreo invasivo y sin depender de redes sociales propietarias. Añade nuestros canales sincronizados con la API a tu lector de feeds preferido y mantente informado cada vez que publiquemos una nueva guía o noticia técnica.
       </p>
     </header>
 
@@ -164,7 +202,7 @@ function copyFeedUrl(id: string, url: string) {
 
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         <div
-          v-for="feed in (isNews ? newsFeeds : guidesFeeds)"
+          v-for="feed in activeFeeds"
           :key="feed.id"
           class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-xl space-y-4 border transition-colors"
           :class="feed.badge.includes('Principal')
@@ -181,17 +219,22 @@ function copyFeedUrl(id: string, url: string) {
               >
                 {{ feed.badge }}
               </span>
-              <span class="text-xs text-slate-500 font-mono">{{ feed.format }}</span>
+              <span class="text-xs text-slate-400 font-mono">{{ feed.format }}</span>
             </div>
             <h3 class="text-base font-bold text-white">{{ feed.title }}</h3>
-            <p class="text-xs text-slate-400 leading-relaxed">{{ feed.description }}</p>
+            <p class="text-xs text-slate-400 leading-relaxed line-clamp-3">{{ feed.description }}</p>
           </div>
 
           <div class="space-y-2 pt-2 border-t border-slate-800 font-mono text-xs">
             <div class="flex items-center justify-between bg-slate-950 p-2 rounded-xl border border-slate-800 min-w-0 gap-2">
-              <code class="text-slate-300 truncate text-[11px] min-w-0 flex-1">
+              <a
+                :href="feed.path"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-slate-300 hover:text-white truncate text-[11px] min-w-0 flex-1"
+              >
                 https://{{ platform.domain }}{{ feed.path }}
-              </code>
+              </a>
               <button
                 type="button"
                 class="shrink-0 ml-2 px-2.5 py-1 rounded text-[10px] font-bold transition-all cursor-pointer"
@@ -211,9 +254,9 @@ function copyFeedUrl(id: string, url: string) {
     <!-- SECCIÓN 2: ENLACE AL PORTAL HERMANO -->
     <section class="bg-slate-950/80 border border-slate-800 rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
       <div class="space-y-1 text-center sm:text-left">
-        <h3 class="text-base font-bold text-white font-heading">
+        <h2 class="text-base font-bold text-white font-heading">
           {{ isNews ? '¿Buscas las guías y chuletas de comandos?' : '¿Buscas noticias y alertas de ciberseguridad?' }}
-        </h3>
+        </h2>
         <p class="text-xs text-slate-400">
           {{ isNews
             ? 'Descubre los canales de sindicación técnica en laguialinux.com/feeds'
@@ -237,9 +280,9 @@ function copyFeedUrl(id: string, url: string) {
     <!-- SECCIÓN 3: GUÍA DE LECTORES RECOMENDADOS -->
     <section class="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 sm:p-10 space-y-6">
       <div class="space-y-1">
-        <h3 class="text-xl font-bold text-white font-heading">
+        <h2 class="text-xl font-bold text-white font-heading">
           Cómo añadir los feeds a tu lector de RSS favorito
-        </h3>
+        </h2>
         <p class="text-xs text-slate-400">
           Recomendaciones de clientes de código abierto para leer contenidos cómodamente:
         </p>
@@ -248,7 +291,7 @@ function copyFeedUrl(id: string, url: string) {
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
         <div class="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-2">
           <div class="font-bold text-white flex items-center gap-2">
-            <span class="text-emerald-400 font-mono">>_</span>
+            <span class="text-emerald-400 font-mono" aria-hidden="true">&gt;_</span>
             <span>Newsboat (CLI)</span>
           </div>
           <p class="text-slate-400 text-[11px] leading-relaxed">
@@ -258,7 +301,7 @@ function copyFeedUrl(id: string, url: string) {
 
         <div class="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-2">
           <div class="font-bold text-white flex items-center gap-2">
-            <span>🐦</span>
+            <span aria-hidden="true">🐦</span>
             <span>Mozilla Thunderbird</span>
           </div>
           <p class="text-slate-400 text-[11px] leading-relaxed">
@@ -268,7 +311,7 @@ function copyFeedUrl(id: string, url: string) {
 
         <div class="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-2">
           <div class="font-bold text-white flex items-center gap-2">
-            <span>🏠</span>
+            <span aria-hidden="true">🏠</span>
             <span>FreshRSS / Miniflux</span>
           </div>
           <p class="text-slate-400 text-[11px] leading-relaxed">
@@ -278,7 +321,7 @@ function copyFeedUrl(id: string, url: string) {
 
         <div class="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-2">
           <div class="font-bold text-white flex items-center gap-2">
-            <span>🌐</span>
+            <span aria-hidden="true">🌐</span>
             <span>Feedly / Inoreader</span>
           </div>
           <p class="text-slate-400 text-[11px] leading-relaxed">

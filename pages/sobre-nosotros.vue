@@ -2,21 +2,19 @@
 <script setup lang="ts">
 const { platform } = usePlatform()
 
-const title = computed(() => `Sobre Nosotros · Historia y Filosofía · ${platform.value.name}`)
-const description = 'Historia de La Guía Linux desde 2001 hasta 2026: de apuntes en papel y Debian 3 a la arquitectura moderna desacoplada en Nuxt 4 y GNU AGPLv3.'
+const description =
+  'Historia de La Guía Linux desde 2001 hasta 2026: de apuntes en papel y Debian 3 a la arquitectura moderna desacoplada en Nuxt 4 y GNU AGPLv3.'
 
-useHead({
-  title: title.value,
-  meta: [
-    { name: 'description', content: description },
-    { property: 'og:title', content: title.value },
-    { property: 'og:description', content: description },
-    { property: 'og:type', content: 'website' },
+useSeoEngine(() => ({
+  title: 'Sobre Nosotros · Historia y Filosofía',
+  description,
+  canonicalUrl: `https://${platform.value.domain}/sobre-nosotros`,
+  imageUrl: '/assets/img/covers/cover_sobre_nosotros.webp',
+  breadcrumbs: [
+    { name: 'Inicio', url: '/' },
+    { name: 'Sobre Nosotros', url: '/sobre-nosotros' },
   ],
-  link: [
-    { rel: 'canonical', href: `https://${platform.value.domain}/sobre-nosotros` },
-  ],
-})
+}))
 
 const timeline = [
   {

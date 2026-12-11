@@ -27,11 +27,11 @@ export default {
       }
     },
     {
-      name: 'F57.B4: Attribution string does not contain forbidden personal email',
+      name: 'F57.B4: Attribution string does not contain personal mail provider domains',
       async run() {
         const lic = LegalAndInstitutionalEngine.getDualLicenseData();
-        const forbiddenEmail = ['raupulus', 'gmail.com'].join('@');
-        expect(lic.authorAttribution).not.toContain(forbiddenEmail);
+        const personalDomainPattern = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
+        expect(personalDomainPattern.test(lic.authorAttribution)).toBe(false);
       }
     },
     {

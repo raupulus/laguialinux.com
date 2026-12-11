@@ -1,28 +1,43 @@
 #!/usr/bin/env bash
 
 ##
-## Comprueba si existe una variable=valor en un archivo o la añade.
-## Compatible con variables con comillas, espacios y URLs.
+## Reemplaza o añade una variable VAR="VALOR" en un archivo .env de forma
+## atómica y 100% portable (GNU/Linux y macOS BSD), soportando espacios,
+## URLs con `/`, `|`, `&` y caracteres especiales sin escapar `sed`.
 ##
 replace_or_add_var_in_file() {
     local FILE="${1}"
     local VAR="${2}"
-    local VALUE_RAW="${3}"
+    local VALUE_RAW="${3:-}"
 
-    if [[ -z "${VALUE_RAW:-}" ]]; then
+    if [[ -z "${VALUE_RAW}" ]]; then
         return 0
     fi
 
     # Eliminar comillas envolventes si vinieran en el valor
-    local CLEAN_VAL=$(echo "${VALUE_RAW}" | sed -e 's/^"//' -e 's/"$//')
-    
-    # Escapar barras y ampersands para sed
-    local ESCAPED_VAL=$(echo "${CLEAN_VAL}" | sed -e 's/[\/&]/\\&/g')
-    local LINE="${VAR}=\"${ESCAPED_VAL}\""
+    local CLEAN_VAL="${VALUE_RAW#\"}"
+    CLEAN_VAL="${CLEAN_VAL%\"}"
 
-    if grep -q "^[[:space:]]*${VAR}=" "${FILE}"; then
-        sed -i -e "s|^[[:space:]]*${VAR}=.*|${LINE}|" "${FILE}"
-    else
-        echo "${LINE}" >> "${FILE}"
-    fi
+    local LINE="${VAR}=\"${CLEAN_VAL}\""
+    local TMP_FILE="${FILE}.tmp.$$"
+
+    awk -v var="${VAR}" -v replacement="${LINE}" '
+        BEGIN { replaced = 0 }
+        $0 ~ "^[[:space:]]*" var "=" {
+            if (!replaced) {
+                print replacement
+                replaced = 1
+                next
+            }
+        }
+        { print }
+        END {
+            if (!replaced) {
+                print replacement
+            }
+        }
+    ' "${FILE}" > "${TMP_FILE}"
+
+    mv "${TMP_FILE}" "${FILE}"
+    chmod ug+rw "${FILE}" 2>/dev/null || true
 }

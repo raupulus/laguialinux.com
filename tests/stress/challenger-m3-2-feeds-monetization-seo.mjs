@@ -184,10 +184,6 @@ try {
 // ---------------------------------------------------------------------------
 console.log(`\n${ANSI.cyan}▶ SUITE 2: RSS Generator Adversarial & Stress Escaping Cases${ANSI.reset}`);
 
-// Import sample contents to verify data integrity
-import { SAMPLE_GUIDES, SAMPLE_NEWS } from '../../utils/sampleContentsData.ts';
-import { DEFAULT_CATEGORIES } from '../../utils/categoriesData.ts';
-
 function escapeXml(unsafe) {
   return unsafe.replace(/[<>&'"]/g, (c) => {
     switch (c) {
@@ -628,7 +624,9 @@ assert(
 // ---------------------------------------------------------------------------
 console.log(`\n${ANSI.cyan}▶ SUITE 6: Strict Privacy Audit (Author & Platform Emails)${ANSI.reset}`);
 
-const forbiddenEmail = ['raupulus', 'gmail.com'].join('@');
+const personalMailDomainRegex = /@(gmail|hotmail|outlook|yahoo|icloud|protonmail)\./i;
+const authorizedEmails = new Set(['public@raupulus.dev', 'public@laguialinux.com']);
+const emailMatcher = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
 const filesToAudit = [
   'server/routes/feed.xml.ts',
@@ -640,9 +638,11 @@ const filesToAudit = [
 
 for (const relPath of filesToAudit) {
   const content = readFileSync(join(ROOT_DIR, relPath), 'utf-8');
+  const foundEmails = (content.match(emailMatcher) || []).map((e) => e.toLowerCase());
+  const allAuthorized = foundEmails.every((e) => authorizedEmails.has(e));
   assert(
-    !content.includes(forbiddenEmail),
-    `No forbidden personal email leak in ${relPath}`,
+    !personalMailDomainRegex.test(content) && allAuthorized,
+    `Only authorized public emails and zero personal mail domains in ${relPath}`,
     'PRIVACY'
   );
 }
@@ -655,9 +655,11 @@ const allSerialized = [
   ...orgSchemas,
   ...breadcrumbSchemas
 ].join(' ');
+const serializedEmails = (allSerialized.match(emailMatcher) || []).map((e) => e.toLowerCase());
 assert(
-  !allSerialized.includes(forbiddenEmail),
-  'Zero leaks of forbidden email in all generated JSON-LD output',
+  !personalMailDomainRegex.test(allSerialized) &&
+    serializedEmails.every((e) => authorizedEmails.has(e)),
+  'Zero personal mail domains and only authorized public emails in generated JSON-LD output',
   'PRIVACY'
 );
 assert(

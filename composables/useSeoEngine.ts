@@ -5,18 +5,14 @@
  * Licencia de código: GNU AGPLv3
  *
  * Misión:
- * 1. Envolver useHead y useSeoMeta proporcionando metadatos dinámicos uniformes.
+ * 1. Envolver useHead y useSeoMeta proporcionando metadatos dinámicos uniformes desde la API V2.
  * 2. Gestionar títulos con marca de plataforma ({title} · {platformName}).
- * 3. Inyectar URL canónica estricta para prevenir penalizaciones por contenido duplicado.
- * 4. Generar etiquetas OpenGraph y Twitter Cards completas con imágenes WebP.
- * 5. Inyectar marcado enriquecido Schema.org JSON-LD validable:
- *    - WebSite con SearchAction en portadas.
- *    - TechArticle en guías técnicas (con dificultad, dependencias y pasos).
- *    - NewsArticle en noticias de actualidad (con marcas temporales ISO 8601).
- *    - BreadcrumbList en páginas jerárquicas.
- *    - Organization en páginas institucionales y corporativas.
- * 6. Cumplimiento estricto de privacidad: exclusión absoluta de correos personales privados.
- *    Uso exclusivo de public@raupulus.dev (autor) y public@laguialinux.com (plataforma).
+ * 3. Inyectar URL canónica estricta respetando dominios multi-tenant (laguialinux.com vs news.laguialinux.com).
+ * 4. Generar etiquetas OpenGraph y Twitter Cards completas con imágenes WebP verificadas en disco o API.
+ * 5. Inyectar marcado enriquecido Schema.org JSON-LD validable (WebSite, TechArticle, NewsArticle, Organization, BreadcrumbList).
+ * 6. Controlar indexación SEO mediante NUXT_PUBLIC_SEO_INDEXING + directivas por contenido (seo.robots / noindex).
+ * 7. Autodescubrimiento RSS global (/feed.xml) y granular por categoría (/{category}/feed.xml).
+ * 8. Cumplimiento estricto de privacidad: uso exclusivo de public@raupulus.dev (autor) y public@laguialinux.com (plataforma).
  */
 
 import { computed } from 'vue'
@@ -28,13 +24,9 @@ export interface BreadcrumbItem {
 }
 
 export interface TechArticleMeta {
-  /** Nivel de dificultad técnica */
   difficulty?: 'Beginner' | 'Intermediate' | 'Advanced' | 'Principiante' | 'Intermedio' | 'Avanzado' | string
-  /** Requisitos previos o dependencias de software/hardware */
   prerequisites?: string[] | string
-  /** Distribuciones probadas (p. ej. Debian 12, Ubuntu 24.04, Arch Linux) */
   testedDistros?: string[] | string
-  /** Tiempo estimado de lectura en minutos */
   readingTimeMinutes?: number
 }
 
@@ -44,75 +36,115 @@ export interface RssAlternateLink {
 }
 
 export interface SeoEngineOptions {
-  /** Título de la página (se concatenará con el nombre de la plataforma) */
-  title?: string
-  /** Descripción concisa (meta description y og:description) */
-  description?: string
-  /** URL canónica absoluta (si se omite, se deduce del dominio y la ruta actual) */
-  canonicalUrl?: string
-  /** URL absoluta o relativa de la imagen de portada/destacada (WebP recomendada) */
-  imageUrl?: string
-  /** Texto alternativo para la imagen */
-  imageAlt?: string
-  /** Tipo de documento OpenGraph ('website' | 'article') */
+  title?: string | null
+  ogTitle?: string | null
+  description?: string | null
+  keywords?: string | string[] | null
+  canonicalUrl?: string | null
+  imageUrl?: string | { url?: string | null; alt?: string | null } | null
+  imageAlt?: string | null
   type?: 'website' | 'article'
-  /** Fecha de publicación ISO 8601 (p. ej. 2026-10-12T14:30:00Z) */
-  publishedAt?: string
-  /** Fecha de última modificación ISO 8601 */
-  modifiedAt?: string
-  /** Tipo principal de esquema Schema.org JSON-LD a generar */
-  schemaType?: 'WebSite' | 'TechArticle' | 'NewsArticle' | 'Organization' | 'BreadcrumbList' | 'None'
-  /** Jerarquía de migas de pan para el esquema BreadcrumbList */
+  publishedAt?: string | null
+  modifiedAt?: string | null
+  schemaType?: 'WebSite' | 'TechArticle' | 'NewsArticle' | 'Organization' | 'BreadcrumbList' | 'WebPage' | 'None'
   breadcrumbs?: BreadcrumbItem[]
-  /** Metadatos adicionales para tutoriales y guías técnicas */
   techMeta?: TechArticleMeta
-  /** Evitar indexación por motores de búsqueda (robots: noindex, nofollow) */
   noindex?: boolean
-  /** Canales de suscripción RSS temáticos alternativos para autodescubrimiento */
+  robotsDirective?: string | null
+  twitterCreator?: string | null
   rssAlternateLinks?: RssAlternateLink[]
+}
+
+const asCleanString = (val: unknown): string => {
+  return typeof val === 'string' ? val.trim() : ''
+}
+
+/**
+ * Serializa JSON-LD escapando `<` como `\u003c` para impedir ruptura de etiqueta `</script>` en SSR.
+ */
+const serializeJsonLd = (payload: Record<string, unknown>): string => {
+  return JSON.stringify(payload).replace(/</g, '\\u003c')
+}
+
+const extractImageUrl = (val: unknown): string => {
+  if (typeof val === 'string') return val.trim()
+  if (val && typeof val === 'object' && typeof (val as { url?: unknown }).url === 'string') {
+    return (val as { url: string }).url.trim()
+  }
+  return ''
+}
+
+const extractImageAlt = (val: unknown): string => {
+  if (val && typeof val === 'object' && typeof (val as { alt?: unknown }).alt === 'string') {
+    return (val as { alt: string }).alt.trim()
+  }
+  return ''
+}
+
+const normalizeKeywords = (val: unknown): string | undefined => {
+  if (Array.isArray(val)) {
+    const joined = val
+      .map((item) => {
+        if (typeof item === 'string') return item.trim()
+        if (item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string') {
+          return (item as { name: string }).name.trim()
+        }
+        return ''
+      })
+      .filter(Boolean)
+      .join(', ')
+    return joined || undefined
+  }
+  const clean = asCleanString(val)
+  return clean || undefined
 }
 
 export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions)) => {
   const { platform, isNews } = usePlatform()
   const route = useRoute()
 
-  // Evaluación reactiva de las opciones proporcionadas
   const resolved = computed(() => {
     return typeof options === 'function' ? options() : options
   })
 
-  // Título completo dinámico
   const fullTitle = computed(() => {
-    const rawTitle = resolved.value.title?.trim()
+    const rawTitle = asCleanString(resolved.value.title)
     if (!rawTitle) {
       return `${platform.value.name} — ${platform.value.tagline}`
+    }
+    if (rawTitle.includes(platform.value.name)) {
+      return rawTitle
     }
     return `${rawTitle} · ${platform.value.name}`
   })
 
-  // Descripción normalizada
-  const description = computed(() => {
-    return resolved.value.description?.trim() || platform.value.tagline
+  const ogTitle = computed(() => {
+    const customOg = asCleanString(resolved.value.ogTitle)
+    return customOg || fullTitle.value
   })
 
-  // URL canónica estricta sin parámetros de tracking/UTM
+  const description = computed(() => {
+    return asCleanString(resolved.value.description) || platform.value.tagline
+  })
+
   const canonicalUrl = computed(() => {
-    if (resolved.value.canonicalUrl) {
-      return resolved.value.canonicalUrl
+    const customCanonical = asCleanString(resolved.value.canonicalUrl)
+    if (customCanonical) {
+      return customCanonical
     }
-    const cleanPath = route.path
+    const cleanPath = route.path === '/' ? '/' : route.path.replace(/\/+$/, '')
     return `https://${platform.value.domain}${cleanPath}`
   })
 
-  // Imagen OpenGraph y Twitter
   const ogImage = computed(() => {
-    if (resolved.value.imageUrl) {
-      if (resolved.value.imageUrl.startsWith('http')) {
-        return resolved.value.imageUrl
+    const rawImage = extractImageUrl(resolved.value.imageUrl)
+    if (rawImage) {
+      if (rawImage.startsWith('http://') || rawImage.startsWith('https://')) {
+        return rawImage
       }
-      return `https://${platform.value.domain}${resolved.value.imageUrl}`
+      const normalized = rawImage.startsWith('/') ? rawImage : `/${rawImage}`
+      return `https://${platform.value.domain}${normalized}`
     }
-    // Imagen fallback según el portal activo
     const defaultCover = isNews.value
       ? '/assets/img/covers/hero_news.webp'
       : '/assets/img/covers/cover_guias.webp'
@@ -120,45 +152,78 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
   })
 
   const ogImageAlt = computed(() => {
-    return resolved.value.imageAlt || resolved.value.title || platform.value.name
+    return (
+      asCleanString(resolved.value.imageAlt) ||
+      extractImageAlt(resolved.value.imageUrl) ||
+      asCleanString(resolved.value.title) ||
+      platform.value.name
+    )
   })
 
-  // Inyección de metaetiquetas estándar y de redes sociales
+  const robotsContent = computed(() => {
+    if (!platform.value.seoIndexing) {
+      return 'noindex, nofollow, noarchive, nosnippet'
+    }
+    if (resolved.value.noindex) {
+      return 'noindex, nofollow'
+    }
+    const customRobots = asCleanString(resolved.value.robotsDirective)
+    if (customRobots) {
+      return customRobots
+    }
+    return 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+  })
+
+  const twitterCreatorHandle = computed(() => {
+    const raw = asCleanString(resolved.value.twitterCreator)
+    if (!raw) return '@raupulus'
+    return raw.startsWith('@') ? raw : `@${raw}`
+  })
+
+  const normalizedKeywords = computed(() => normalizeKeywords(resolved.value.keywords))
+
   useSeoMeta({
     title: () => fullTitle.value,
     description: () => description.value,
+    keywords: () => normalizedKeywords.value,
     // Open Graph
-    ogTitle: () => fullTitle.value,
+    ogTitle: () => ogTitle.value,
     ogDescription: () => description.value,
     ogImage: () => ogImage.value,
     ogImageUrl: () => ogImage.value,
     ogImageAlt: () => ogImageAlt.value,
     ogUrl: () => canonicalUrl.value,
-    ogType: () => resolved.value.type || (resolved.value.schemaType === 'TechArticle' || resolved.value.schemaType === 'NewsArticle' ? 'article' : 'website'),
+    ogType: () =>
+      resolved.value.type ||
+      (resolved.value.schemaType === 'TechArticle' || resolved.value.schemaType === 'NewsArticle'
+        ? 'article'
+        : 'website'),
     ogSiteName: () => platform.value.name,
     ogLocale: () => 'es_ES',
+    articlePublishedTime: () => asCleanString(resolved.value.publishedAt) || undefined,
+    articleModifiedTime: () =>
+      asCleanString(resolved.value.modifiedAt) || asCleanString(resolved.value.publishedAt) || undefined,
     // Twitter Cards
     twitterCard: () => 'summary_large_image',
     twitterSite: () => '@raupulus',
-    twitterCreator: () => '@raupulus',
-    twitterTitle: () => fullTitle.value,
+    twitterCreator: () => twitterCreatorHandle.value,
+    twitterTitle: () => ogTitle.value,
     twitterDescription: () => description.value,
     twitterImage: () => ogImage.value,
     twitterImageAlt: () => ogImageAlt.value,
-    // Robots (bloqueo global de indexación a petición)
-    robots: () => 'noindex, nofollow, noarchive, nosnippet',
-    googlebot: () => 'noindex, nofollow, noarchive, nosnippet',
+    // Directivas Robots dinámicas
+    robots: () => robotsContent.value,
+    googlebot: () => robotsContent.value,
   })
 
-  // Generación reactiva de Scripts JSON-LD
   const jsonLdScripts = computed(() => {
-    const scripts: Array<{ type: string; children: string }> = []
+    const scripts: Array<{ type: string; innerHTML: string }> = []
     const current = resolved.value
     const domain = platform.value.domain
     const baseUrl = `https://${domain}`
-    const logoUrl = `${baseUrl}/assets/img/logo-badge.webp`
+    // Isotipo oficial real verificado en public/assets/img/
+    const logoUrl = `${baseUrl}/assets/img/${isNews.value ? 'news_badge_2048.webp' : 'laguialinux_badge_2048.webp'}`
 
-    // Entidad de autor canónica común
     const authorEntity = {
       '@type': 'Person',
       name: 'Raúl Caro Pastorino',
@@ -166,12 +231,12 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
       url: 'https://raupulus.dev',
       email: 'public@raupulus.dev',
       sameAs: [
-        'https://twitter.com/raupulus',
+        'https://x.com/raupulus',
         'https://github.com/raupulus',
+        'https://gitlab.com/raupulus',
       ],
     }
 
-    // Entidad de editor canónica común
     const publisherEntity = {
       '@type': 'Organization',
       name: platform.value.name,
@@ -179,18 +244,19 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
       logo: {
         '@type': 'ImageObject',
         url: logoUrl,
+        width: 2048,
+        height: 2048,
       },
     }
 
-    // 1. Esquema WebSite (Portal Home con SearchAction)
     if (current.schemaType === 'WebSite') {
       scripts.push({
         type: 'application/ld+json',
-        children: JSON.stringify({
+        innerHTML: serializeJsonLd({
           '@context': 'https://schema.org',
           '@type': 'WebSite',
           name: platform.value.name,
-          alternateName: isNews.value ? 'News LGL' : 'La Guía Linux',
+          alternateName: isNews.value ? 'Noticias La Guía Linux' : 'La Guía Linux',
           url: baseUrl,
           description: platform.value.tagline,
           inLanguage: 'es',
@@ -207,62 +273,61 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
       })
     }
 
-    // 2. Esquema TechArticle (Guías y Tutoriales técnicos)
     if (current.schemaType === 'TechArticle') {
       const prerequisitesText = Array.isArray(current.techMeta?.prerequisites)
-        ? current.techMeta?.prerequisites.join(', ')
+        ? current.techMeta?.prerequisites.filter(Boolean).join(', ')
         : current.techMeta?.prerequisites
 
       const distrosText = Array.isArray(current.techMeta?.testedDistros)
-        ? current.techMeta?.testedDistros.join(', ')
+        ? current.techMeta?.testedDistros.filter(Boolean).join(', ')
         : current.techMeta?.testedDistros
 
       scripts.push({
         type: 'application/ld+json',
-        children: JSON.stringify({
+        innerHTML: serializeJsonLd({
           '@context': 'https://schema.org',
           '@type': 'TechArticle',
-          headline: current.title || platform.value.name,
+          headline: asCleanString(current.title) || platform.value.name,
           description: description.value,
           image: ogImage.value,
-          datePublished: current.publishedAt,
-          dateModified: current.modifiedAt || current.publishedAt,
+          datePublished: asCleanString(current.publishedAt) || undefined,
+          dateModified: asCleanString(current.modifiedAt) || asCleanString(current.publishedAt) || undefined,
           mainEntityOfPage: canonicalUrl.value,
           inLanguage: 'es',
+          keywords: normalizedKeywords.value,
           author: authorEntity,
           publisher: publisherEntity,
           proficiencyLevel: current.techMeta?.difficulty || 'Intermediate',
           dependencies: prerequisitesText || undefined,
-          operatingSystem: distrosText || 'Linux',
+          operatingSystem: distrosText || 'GNU/Linux',
         }),
       })
     }
 
-    // 3. Esquema NewsArticle (Noticias de Actualidad y Seguridad)
     if (current.schemaType === 'NewsArticle') {
       scripts.push({
         type: 'application/ld+json',
-        children: JSON.stringify({
+        innerHTML: serializeJsonLd({
           '@context': 'https://schema.org',
           '@type': 'NewsArticle',
-          headline: current.title || platform.value.name,
+          headline: asCleanString(current.title) || platform.value.name,
           description: description.value,
           image: ogImage.value,
-          datePublished: current.publishedAt,
-          dateModified: current.modifiedAt || current.publishedAt,
+          datePublished: asCleanString(current.publishedAt) || undefined,
+          dateModified: asCleanString(current.modifiedAt) || asCleanString(current.publishedAt) || undefined,
           mainEntityOfPage: canonicalUrl.value,
           inLanguage: 'es',
+          keywords: normalizedKeywords.value,
           author: authorEntity,
           publisher: publisherEntity,
         }),
       })
     }
 
-    // 4. Esquema Organization (Páginas institucionales y legales)
     if (current.schemaType === 'Organization') {
       scripts.push({
         type: 'application/ld+json',
-        children: JSON.stringify({
+        innerHTML: serializeJsonLd({
           '@context': 'https://schema.org',
           '@type': 'Organization',
           name: platform.value.name,
@@ -280,19 +345,36 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
       })
     }
 
-    // 5. Esquema BreadcrumbList (Estructura de migas de pan)
+    if (current.schemaType === 'WebPage') {
+      scripts.push({
+        type: 'application/ld+json',
+        innerHTML: serializeJsonLd({
+          '@context': 'https://schema.org',
+          '@type': 'WebPage',
+          name: fullTitle.value,
+          description: description.value,
+          url: canonicalUrl.value,
+          inLanguage: 'es',
+          publisher: publisherEntity,
+        }),
+      })
+    }
+
     if (current.breadcrumbs && current.breadcrumbs.length > 0) {
       scripts.push({
         type: 'application/ld+json',
-        children: JSON.stringify({
+        innerHTML: serializeJsonLd({
           '@context': 'https://schema.org',
           '@type': 'BreadcrumbList',
-          itemListElement: current.breadcrumbs.map((b, idx) => ({
-            '@type': 'ListItem',
-            position: idx + 1,
-            name: b.name,
-            item: b.url.startsWith('http') ? b.url : `${baseUrl}${b.url}`,
-          })),
+          itemListElement: current.breadcrumbs.map((b, idx) => {
+            const rawUrl = asCleanString(b?.url) || '/'
+            return {
+              '@type': 'ListItem',
+              position: idx + 1,
+              name: asCleanString(b?.name) || platform.value.name,
+              item: rawUrl.startsWith('http') ? rawUrl : `${baseUrl}${rawUrl}`,
+            }
+          }),
         }),
       })
     }
@@ -300,28 +382,44 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
     return scripts
   })
 
-  // Enlaces en cabecera: canónica y autodescubrimiento RSS
   const headLinks = computed(() => {
+    const domain = platform.value.domain
+    const baseUrl = `https://${domain}`
     const links: Array<{ rel: string; href: string; type?: string; title?: string }> = [
       { rel: 'canonical', href: canonicalUrl.value },
+      {
+        rel: 'alternate',
+        type: 'application/rss+xml',
+        title: `RSS Principal · ${platform.value.name}`,
+        href: `${baseUrl}/feed.xml`,
+      },
+      {
+        rel: 'alternate',
+        type: 'application/atom+xml',
+        title: `Atom 1.0 · ${platform.value.name}`,
+        href: `${baseUrl}/atom.xml`,
+      },
     ]
 
-    // Feeds RSS/Atom granulares alternativos
     if (resolved.value.rssAlternateLinks && resolved.value.rssAlternateLinks.length > 0) {
-      resolved.value.rssAlternateLinks.forEach((feed) => {
-        links.push({
-          rel: 'alternate',
-          type: 'application/rss+xml',
-          title: feed.title,
-          href: feed.href.startsWith('http') ? feed.href : `https://${platform.value.domain}${feed.href}`,
-        })
-      })
+      for (const feed of resolved.value.rssAlternateLinks) {
+        const rawHref = asCleanString(feed?.href)
+        if (!rawHref) continue
+        const href = rawHref.startsWith('http') ? rawHref : `${baseUrl}${rawHref}`
+        if (!links.some((l) => l.href === href)) {
+          links.push({
+            rel: 'alternate',
+            type: 'application/rss+xml',
+            title: asCleanString(feed?.title) || platform.value.name,
+            href,
+          })
+        }
+      }
     }
 
     return links
   })
 
-  // Inyección global en el head
   useHead({
     title: () => fullTitle.value,
     link: () => headLinks.value,
@@ -333,5 +431,6 @@ export const useSeoEngine = (options: SeoEngineOptions | (() => SeoEngineOptions
     description,
     canonicalUrl,
     ogImage,
+    robotsContent,
   }
 }

@@ -10,7 +10,28 @@
  */
 
 import { spawn } from 'node:child_process';
-import { SAMPLE_GUIDES, SAMPLE_NEWS } from '../../utils/sampleContentsData.ts';
+
+const TEST_GUIDES_FIXTURE = [
+  {
+    id: 1,
+    slug: 'comandos-linux-para-modificar-permisos-en-ficheros-y-directorios',
+    title: 'Permisos en Linux con chmod y chown',
+    excerpt: 'Guía práctica para modificar permisos octales y simbólicos con chmod.',
+    categoryName: 'Comandos y Herramientas',
+    tagsList: ['chmod', 'permisos', 'cli'],
+    commandSnippet: 'chmod 755 script.sh',
+  },
+];
+
+const TEST_NEWS_FIXTURE = [
+  {
+    id: 2,
+    slug: 'lanzamiento-debian-seguridad',
+    title: 'Actualización de seguridad en paquetes base de Debian',
+    excerpt: 'Nuevos parches publicados por el equipo de seguridad.',
+    categoryName: 'Seguridad',
+  },
+];
 
 // Setup Mock Environment
 class MockStorage {
@@ -153,7 +174,7 @@ function fallbackLocalSearch(term) {
   const q = term.toLowerCase();
   const results = [];
 
-  for (const item of SAMPLE_GUIDES) {
+  for (const item of TEST_GUIDES_FIXTURE) {
     const matchTitle = item.title.toLowerCase().includes(q);
     const matchExcerpt = (item.excerpt || '').toLowerCase().includes(q);
     const matchCategory = item.categoryName.toLowerCase().includes(q);
@@ -170,7 +191,7 @@ function fallbackLocalSearch(term) {
     }
   }
 
-  for (const item of SAMPLE_NEWS) {
+  for (const item of TEST_NEWS_FIXTURE) {
     const matchTitle = item.title.toLowerCase().includes(q);
     const matchExcerpt = (item.excerpt || '').toLowerCase().includes(q);
     const matchCategory = item.categoryName.toLowerCase().includes(q);

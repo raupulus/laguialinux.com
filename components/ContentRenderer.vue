@@ -7,9 +7,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { normalizeContentBody } from '~/utils/contentParser'
+import { extractYouTubeVideoId, normalizeContentBody } from '~/utils/contentParser'
 import type { BlocksType } from '~/types/BlocksType'
 import TerminalBlock from './TerminalBlock.vue'
+import YouTubeLite from './YouTubeLite.vue'
 
 const props = defineProps<{
   content: unknown
@@ -146,32 +147,38 @@ function isHeaderRow(row: string[], rIdx: number, withHeadings?: boolean): boole
         </footer>
       </blockquote>
 
-      <!-- 7. TABLAS (SYSADMIN Y REFERENCIA TÉCNICA) -->
+      <!-- 7. TABLAS SEMÁNTICAS ACCESIBLES (WCAG 1.3.1: thead + th scope="col") -->
       <div v-else-if="block.type === 'table'" :id="block.id" class="my-6 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70 shadow-lg">
         <table class="w-full text-left text-xs sm:text-sm text-slate-300 border-collapse">
+          <thead
+            v-if="sanitizeTableRows(block.data?.content).length > 0 && isHeaderRow(sanitizeTableRows(block.data?.content)[0], 0, block.data?.withHeadings)"
+            class="border-b border-slate-800"
+          >
+            <tr class="bg-slate-900/90 font-bold text-white text-xs uppercase tracking-wider">
+              <th
+                v-for="(cell, cIdx) in sanitizeTableRows(block.data?.content)[0]"
+                :key="cIdx"
+                scope="col"
+                class="px-4 py-3 align-top text-slate-200 font-bold font-mono text-xs"
+              >
+                <span v-html="cell" />
+              </th>
+            </tr>
+          </thead>
           <tbody class="divide-y divide-slate-800/80">
             <tr
-              v-for="(row, rIdx) in sanitizeTableRows(block.data?.content)"
+              v-for="(row, rIdx) in sanitizeTableRows(block.data?.content).filter((r, idx) => !(idx === 0 && isHeaderRow(r, 0, block.data?.withHeadings)))"
               :key="rIdx"
-              :class="isHeaderRow(row, rIdx, block.data?.withHeadings)
-                ? 'bg-slate-900/90 font-bold text-white text-xs uppercase tracking-wider'
-                : 'hover:bg-slate-900/40 transition-colors'"
+              class="hover:bg-slate-900/40 transition-colors"
             >
               <td
                 v-for="(cell, cIdx) in row"
                 :key="cIdx"
                 class="px-4 py-3 align-top"
-                :class="[
-                  isHeaderRow(row, rIdx, block.data?.withHeadings)
-                    ? 'text-slate-200 font-bold font-mono text-xs'
-                    : cIdx === 0
-                      ? 'font-mono text-emerald-400 font-semibold text-xs'
-                      : 'text-slate-300 font-body text-xs sm:text-sm'
-                ]"
+                :class="cIdx === 0 ? 'font-mono text-emerald-400 font-semibold text-xs' : 'text-slate-300 font-body text-xs sm:text-sm'"
               >
-                <!-- Si es celda de comando (columna 0 en fila de contenido), envolver con badge de terminal -->
                 <code
-                  v-if="!isHeaderRow(row, rIdx, block.data?.withHeadings) && cIdx === 0 && cell"
+                  v-if="cIdx === 0 && cell"
                   class="font-mono text-emerald-300 bg-slate-900/90 px-2 py-1 rounded border border-slate-800 inline-block font-medium tracking-tight text-xs selection:bg-emerald-500/30"
                   v-html="cell"
                 />
@@ -204,7 +211,24 @@ function isHeaderRow(row: string[], rIdx: number, withHeadings?: boolean): boole
       <!-- 9. SEPARADOR HORIZONTAL -->
       <hr v-else-if="block.type === 'delimiter'" :id="block.id" class="my-8 border-slate-800" />
 
-      <!-- 10. BLOQUES RAW / HTML LEGADO -->
+      <!-- 10. VÍDEOS EMBEBIDOS (YOUTUBE LITE FACADE SIN COOKIES PREVIAS) -->
+      <div
+        v-else-if="block.type === 'embed' && extractYouTubeVideoId(block.data?.embed || block.data?.source)"
+        :id="block.id"
+        class="my-6 space-y-2"
+      >
+        <YouTubeLite
+          :video-id="extractYouTubeVideoId(block.data?.embed || block.data?.source)"
+          :title="block.data?.caption || 'Vídeo técnico complementario'"
+        />
+        <p
+          v-if="block.data?.caption"
+          class="text-center text-xs text-slate-400 font-mono"
+          v-html="block.data.caption"
+        />
+      </div>
+
+      <!-- 11. BLOQUES RAW / HTML LEGADO -->
       <div
         v-else-if="block.type === 'raw'"
         :id="block.id"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-const { platform, isGuides } = usePlatform()
+const { platform } = usePlatform()
 
-useHead({
+useHead(() => ({
   titleTemplate: (titleChunk) => {
     if (!titleChunk) return `${platform.value.name} — ${platform.value.tagline}`
     if (titleChunk.includes(platform.value.name)) return titleChunk
@@ -9,14 +9,18 @@ useHead({
   },
   htmlAttrs: {
     lang: 'es',
-    class: 'dark',
+    class: platform.value.themeAccent === 'orange' ? 'dark theme-orange' : 'dark theme-emerald',
   },
   meta: [
     { name: 'description', content: platform.value.tagline },
     { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     { charset: 'utf-8' },
-    { name: 'robots', content: 'noindex, nofollow, noarchive, nosnippet' },
-    { name: 'googlebot', content: 'noindex, nofollow, noarchive, nosnippet' },
+    ...(platform.value.seoIndexing
+      ? []
+      : [
+          { name: 'robots', content: 'noindex, nofollow, noarchive, nosnippet' },
+          { name: 'googlebot', content: 'noindex, nofollow, noarchive, nosnippet' },
+        ]),
   ],
   link: [
     {
@@ -38,7 +42,7 @@ useHead({
       href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800;900&display=swap',
     },
   ],
-})
+}))
 </script>
 
 <template>

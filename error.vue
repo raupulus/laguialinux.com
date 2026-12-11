@@ -34,8 +34,8 @@ const handleRescueSearch = () => {
   }
 }
 
-const handleClearError = () => {
-  clearError({ redirect: '/' })
+const handleClearError = (target = '/') => {
+  clearError({ redirect: target })
 }
 
 useSeoMeta({
@@ -45,11 +45,14 @@ useSeoMeta({
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#080c14] text-slate-100 flex flex-col font-body selection:bg-emerald-500 selection:text-slate-950">
+  <div
+    class="min-h-screen bg-[#080c14] text-slate-100 flex flex-col font-body"
+    :class="isNews ? 'selection:bg-orange-500 selection:text-white' : 'selection:bg-emerald-500 selection:text-slate-950'"
+  >
     <!-- BARRA SUPERIOR DE ECOSISTEMA -->
     <header class="bg-slate-950 border-b border-slate-800 px-4 lg:px-8 py-3">
       <div class="max-w-7xl mx-auto flex items-center justify-between">
-        <NuxtLink to="/" class="flex items-center gap-3 group" @click="handleClearError">
+        <NuxtLink to="/" class="flex items-center gap-3 group" @click="handleClearError('/')">
           <div
             class="w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-white shadow-md text-base"
             :class="isNews ? 'bg-orange-600' : 'bg-emerald-600'"
@@ -68,7 +71,7 @@ useSeoMeta({
 
         <button
           type="button"
-          @click="handleClearError"
+          @click="handleClearError('/')"
           class="px-4 py-2 rounded-xl text-xs font-mono font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
           :class="isNews
             ? 'bg-orange-600 hover:bg-orange-500 text-white'
@@ -80,7 +83,7 @@ useSeoMeta({
     </header>
 
     <!-- CUERPO PRINCIPAL DEL ERROR -->
-    <main class="max-w-5xl mx-auto w-full px-4 lg:px-8 py-12 flex-1 flex flex-col justify-center space-y-10">
+    <main id="main-content" tabindex="-1" class="max-w-5xl mx-auto w-full px-4 lg:px-8 py-12 flex-1 flex flex-col justify-center space-y-10 outline-none">
       
       <!-- TARJETA DEL ERROR CON TERMINAL CLI -->
       <div class="bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden">
@@ -117,7 +120,7 @@ useSeoMeta({
                 <span class="ml-2">bash — terminal@laguialinux:~</span>
               </div>
               <div class="text-slate-400">
-                <span class="text-emerald-400 font-bold">sysadmin@laguialinux:~$</span>
+                <span :class="isNews ? 'text-orange-400' : 'text-emerald-400'" class="font-bold">sysadmin@{{ isNews ? 'news' : 'laguialinux' }}:~$</span>
                 {{ is404 ? 'find /var/www -name "recurso-solicitado"' : 'journalctl -xe --priority=3' }}
               </div>
               <div :class="is404 ? 'text-rose-400' : 'text-amber-400'">
@@ -133,13 +136,16 @@ useSeoMeta({
             <!-- BUSCADOR DE RESCATE -->
             <form @submit.prevent="handleRescueSearch" class="pt-2">
               <div class="relative max-w-lg">
+                <label for="error-rescue-search" class="sr-only">Buscar comando, guía o noticia</label>
                 <input
+                  id="error-rescue-search"
                   v-model="rescueQuery"
-                  type="text"
+                  type="search"
                   placeholder="Buscar comando, guía o noticia..."
-                  class="w-full bg-slate-950 border border-slate-700 rounded-xl pl-10 pr-24 py-3 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 transition-colors font-mono"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-xl pl-10 pr-24 py-3 text-xs text-white placeholder-slate-400 focus:outline-none transition-colors font-mono"
+                  :class="isNews ? 'focus:border-orange-500' : 'focus:border-emerald-500'"
                 />
-                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+                <span aria-hidden="true" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
                 <button
                   type="submit"
                   class="absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer"
@@ -181,47 +187,48 @@ useSeoMeta({
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <NuxtLink
             to="/"
-            @click="handleClearError"
-            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-emerald-500 transition-all group flex flex-col justify-between"
+            @click="handleClearError('/')"
+            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 transition-all group flex flex-col justify-between"
+            :class="isNews ? 'hover:border-orange-500' : 'hover:border-emerald-500'"
           >
             <div>
-              <span class="text-emerald-400 font-mono text-xs font-bold block mb-1">01 · Portada</span>
-              <span class="text-sm font-bold text-white group-hover:text-emerald-300 block mb-1">Página Principal</span>
+              <span :class="isNews ? 'text-orange-400' : 'text-emerald-400'" class="font-mono text-xs font-bold block mb-1">01 · Portada</span>
+              <span :class="isNews ? 'group-hover:text-orange-300' : 'group-hover:text-emerald-300'" class="text-sm font-bold text-white block mb-1">Página Principal</span>
               <span class="text-xs text-slate-400 block">Vuelve al punto de partida del ecosistema.</span>
             </div>
-            <span class="text-xs text-emerald-400 font-bold mt-4">Ir al inicio →</span>
+            <span :class="isNews ? 'text-orange-400' : 'text-emerald-400'" class="text-xs font-bold mt-4">Ir al inicio →</span>
           </NuxtLink>
 
           <NuxtLink
-            to="/guias"
-            @click="handleClearError"
-            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-emerald-500 transition-all group flex flex-col justify-between"
+            :to="isNews ? '/buscar' : '/guias'"
+            @click="clearError({ redirect: isNews ? '/buscar' : '/guias' })"
+            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-cyan-500 transition-all group flex flex-col justify-between"
           >
             <div>
-              <span class="text-cyan-400 font-mono text-xs font-bold block mb-1">02 · Catálogo</span>
-              <span class="text-sm font-bold text-white group-hover:text-cyan-300 block mb-1">Guías Técnicas</span>
-              <span class="text-xs text-slate-400 block">Explora el manual completo organizado por distros.</span>
+              <span class="text-cyan-400 font-mono text-xs font-bold block mb-1">02 · {{ isNews ? 'Hemeroteca' : 'Catálogo' }}</span>
+              <span class="text-sm font-bold text-white group-hover:text-cyan-300 block mb-1">{{ isNews ? 'Buscador de Noticias' : 'Guías Técnicas' }}</span>
+              <span class="text-xs text-slate-400 block">{{ isNews ? 'Localiza comunicados, CVEs y artículos de actualidad.' : 'Explora el manual completo organizado por categorías.' }}</span>
             </div>
-            <span class="text-xs text-cyan-400 font-bold mt-4">Explorar guías →</span>
+            <span class="text-xs text-cyan-400 font-bold mt-4">{{ isNews ? 'Buscar noticias →' : 'Explorar guías →' }}</span>
           </NuxtLink>
 
           <NuxtLink
-            to="/herramientas"
-            @click="handleClearError"
-            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-emerald-500 transition-all group flex flex-col justify-between"
+            :to="isNews ? '/feeds' : '/herramientas'"
+            @click="clearError({ redirect: isNews ? '/feeds' : '/herramientas' })"
+            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-amber-500 transition-all group flex flex-col justify-between"
           >
             <div>
-              <span class="text-amber-400 font-mono text-xs font-bold block mb-1">03 · Utilidades</span>
-              <span class="text-sm font-bold text-white group-hover:text-amber-300 block mb-1">Suite Sysadmin</span>
-              <span class="text-xs text-slate-400 block">Calculadora Chmod, Crontab y selector de distros.</span>
+              <span class="text-amber-400 font-mono text-xs font-bold block mb-1">03 · {{ isNews ? 'Sindicación' : 'Utilidades' }}</span>
+              <span class="text-sm font-bold text-white group-hover:text-amber-300 block mb-1">{{ isNews ? 'Canales RSS News' : 'Suite Sysadmin' }}</span>
+              <span class="text-xs text-slate-400 block">{{ isNews ? 'Suscríbete en tiempo real a nuestros canales abiertos.' : 'Calculadora Chmod, Crontab y selector de distros.' }}</span>
             </div>
-            <span class="text-xs text-amber-400 font-bold mt-4">Abrir herramientas →</span>
+            <span class="text-xs text-amber-400 font-bold mt-4">{{ isNews ? 'Ver canales RSS →' : 'Abrir herramientas →' }}</span>
           </NuxtLink>
 
           <NuxtLink
             to="/contacto"
-            @click="handleClearError"
-            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-emerald-500 transition-all group flex flex-col justify-between"
+            @click="handleClearError('/contacto')"
+            class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-rose-500 transition-all group flex flex-col justify-between"
           >
             <div>
               <span class="text-rose-400 font-mono text-xs font-bold block mb-1">04 · Asistencia</span>

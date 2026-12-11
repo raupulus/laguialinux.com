@@ -10,8 +10,8 @@ import { usePlatform } from '~/composables/usePlatform'
 import { useApiClient } from '~/composables/useApiClient'
 
 const route = useRoute()
-const { platform, isGuides, isNews } = usePlatform()
-const { confirmNewsletter, request } = useApiClient()
+const { platform, isNews } = usePlatform()
+const { confirmNewsletter, resendNewsletterVerification } = useApiClient()
 
 // =============================================================================
 // Metadatos SEO (noindex para páginas transaccionales de token)
@@ -94,14 +94,7 @@ const handleResendVerification = async () => {
   resendError.value = null
 
   try {
-    const resolvedPlatformId = platform.value.slug === 'news' ? 2 : 1
-    const res = await request<null>('/newsletter/subscriptions/verification', {
-      method: 'POST',
-      body: {
-        email: emailToResend,
-        platform_id: resolvedPlatformId,
-      },
-    })
+    const res = await resendNewsletterVerification(emailToResend)
 
     resendSuccessMessage.value =
       res?.message ||
@@ -115,7 +108,7 @@ const handleResendVerification = async () => {
 </script>
 
 <template>
-  <main class="max-w-4xl mx-auto w-full px-4 lg:px-8 py-12 flex-1 flex flex-col justify-center">
+  <div class="max-w-4xl mx-auto w-full px-4 lg:px-8 py-12 flex-1 flex flex-col justify-center">
 
     <!-- TARJETA PRINCIPAL DEL FLUJO ANTI-PREFETCH -->
     <div class="bg-gradient-to-br from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-8 relative overflow-hidden">
@@ -243,14 +236,16 @@ const handleResendVerification = async () => {
 
         <div class="flex flex-wrap items-center gap-4 pt-4 border-t border-slate-800">
           <NuxtLink
-            to="/guias"
-            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors flex items-center gap-1.5"
+            :to="isNews ? '/' : '/guias'"
+            class="px-5 py-2.5 rounded-xl font-bold text-xs transition-colors flex items-center gap-1.5 text-white"
+            :class="isNews ? 'bg-orange-600 hover:bg-orange-500' : 'bg-emerald-600 hover:bg-emerald-500'"
           >
-            <span>Explorar Catálogo de Guías</span>
+            <span>{{ isNews ? 'Explorar Últimas Noticias' : 'Explorar Catálogo de Guías' }}</span>
             <span>→</span>
           </NuxtLink>
 
           <NuxtLink
+            v-if="!isNews"
             to="/"
             class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs transition-colors"
           >
@@ -287,9 +282,12 @@ const handleResendVerification = async () => {
           </div>
 
           <form @submit.prevent="handleResendVerification" class="flex flex-col sm:flex-row gap-3">
+            <label for="resend-verification-email" class="sr-only">Correo electrónico para reenviar verificación</label>
             <input
+              id="resend-verification-email"
               v-model="resendEmail"
               type="email"
+              autocomplete="email"
               required
               placeholder="tu-correo@servidor.com"
               class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
@@ -325,5 +323,5 @@ const handleResendVerification = async () => {
 
     </div>
 
-  </main>
+  </div>
 </template>

@@ -9,13 +9,13 @@ import { useRouter } from 'vue-router'
 import { useNavigationStore } from '~/stores/navigation'
 import { usePlatform } from '~/composables/usePlatform'
 import { useApiClient } from '~/composables/useApiClient'
-import { SAMPLE_GUIDES, SAMPLE_NEWS } from '~/utils/sampleContentsData'
-import type { ContentResource } from '~/types'
+import { isExternalHref, resolveContentHref, resolveContentKind } from '~/utils/contentRouting'
+import type { TagResource } from '~/types'
 
 const router = useRouter()
 const nav = useNavigationStore()
-const { platform, isGuides, isNews } = usePlatform()
-const { getContents } = useApiClient()
+const { platform, isNews } = usePlatform()
+const { getContents, getTags } = useApiClient()
 
 // =============================================================================
 // Estado reactivo del buscador
@@ -29,6 +29,25 @@ const modalContainerRef = ref<HTMLElement | null>(null)
 const isLoading = ref(false)
 const selectedIndex = ref(0)
 const recentSearches = ref<string[]>([])
+const dynamicTopics = ref<string[]>([])
+
+const suggestedTopics = computed<string[]>(() => dynamicTopics.value)
+
+const loadSuggestedTopics = async () => {
+  try {
+    const res = await getTags()
+    if (Array.isArray(res?.data) && res.data.length > 0) {
+      const top = [...res.data]
+        .filter((t: TagResource) => t?.name && Number(t.contents_count || 0) > 0 && t.name.length >= 3 && !/^\d+$/.test(t.slug))
+        .sort((a, b) => Number(b.contents_count || 0) - Number(a.contents_count || 0))
+        .slice(0, 6)
+        .map((t) => t.name)
+      dynamicTopics.value = top
+    }
+  } catch {
+    dynamicTopics.value = []
+  }
+}
 const searchResults = ref<Array<{
   id: number
   title: string
@@ -118,99 +137,45 @@ const executeSearch = (rawTerm: string) => {
 
   debounceTimer = setTimeout(async () => {
     try {
-      // 1. Consulta a la API V2
       const response = await getContents({
         q: term,
         per_page: 8,
         sort: '-published_at',
       })
 
-      if (response && response.data && response.data.length > 0) {
-        searchResults.value = response.data.map((item: any) => {
-          const typeSlug = item.type?.slug || (isNews.value ? 'news' : 'guide')
-          const isNewsItem = typeSlug === 'news' || platform.value.slug === 'news'
-          const targetUrl = isNewsItem ? `/noticia/${item.slug}` : `/guia/${item.slug}`
+      if (response && Array.isArray(response.data)) {
+        searchResults.value = response.data
+          .filter((item: any) => item?.visibility?.search !== false)
+          .map((item: any) => {
+            const kind = resolveContentKind(item, platform.value.slug)
+            const targetUrl = resolveContentHref(item, platform.value.slug)
+            const typeLabel =
+              item.type?.name ||
+              (kind === 'news' ? 'Noticia' : kind === 'blog' ? 'Blog' : 'Guía')
 
-          return {
-            id: item.id,
-            title: item.title,
-            slug: item.slug,
-            excerpt: item.excerpt || '',
-            type: item.type?.name || (isNewsItem ? 'Noticia' : 'Guía'),
-            categorySlug: item.category?.slug || 'general',
-            categoryName: item.category?.name || 'General',
-            published_at: item.published_at,
-            views_count: item.views_count,
-            url: targetUrl,
-            commandSnippet: item.commandSnippet || undefined,
-          }
-        })
+            return {
+              id: item.id,
+              title: item.title,
+              slug: item.slug,
+              excerpt: item.excerpt || item.seo_description || '',
+              type: typeLabel,
+              categorySlug: item.taxonomies?.categories?.[0]?.slug || kind,
+              categoryName: item.taxonomies?.categories?.[0]?.name || typeLabel,
+              published_at: item.published_at,
+              views_count: item.views_count,
+              url: targetUrl,
+            }
+          })
       } else {
-        // Si la API devuelve 0 resultados, recurrir a búsqueda local de respaldo
-        fallbackLocalSearch(term)
+        searchResults.value = []
       }
     } catch {
-      // Contingencia offline / desarrollo sin backend API
-      fallbackLocalSearch(term)
+      searchResults.value = []
     } finally {
       isLoading.value = false
       selectedIndex.value = 0
     }
   }, 300)
-}
-
-const fallbackLocalSearch = (term: string) => {
-  const q = term.toLowerCase()
-  const results: typeof searchResults.value = []
-
-  // Búsqueda en guías de muestra
-  for (const item of SAMPLE_GUIDES) {
-    const matchTitle = item.title.toLowerCase().includes(q)
-    const matchExcerpt = (item.excerpt || '').toLowerCase().includes(q)
-    const matchCategory = item.categoryName.toLowerCase().includes(q)
-    const matchTags = item.tagsList.some((t) => t.toLowerCase().includes(q))
-    const matchCmd = (item.commandSnippet || '').toLowerCase().includes(q)
-
-    if (matchTitle || matchExcerpt || matchCategory || matchTags || matchCmd) {
-      results.push({
-        id: item.id,
-        title: item.title,
-        slug: item.slug,
-        excerpt: item.excerpt || '',
-        type: item.type?.name || 'Guía',
-        categorySlug: item.categorySlug,
-        categoryName: item.categoryName,
-        published_at: item.published_at,
-        views_count: item.views_count,
-        url: `/guia/${item.slug}`,
-        commandSnippet: item.commandSnippet,
-      })
-    }
-  }
-
-  // Búsqueda en noticias de muestra
-  for (const item of SAMPLE_NEWS) {
-    const matchTitle = item.title.toLowerCase().includes(q)
-    const matchExcerpt = (item.excerpt || '').toLowerCase().includes(q)
-    const matchCategory = item.categoryName.toLowerCase().includes(q)
-
-    if (matchTitle || matchExcerpt || matchCategory) {
-      results.push({
-        id: item.id,
-        title: item.title,
-        slug: item.slug,
-        excerpt: item.excerpt || '',
-        type: 'Noticia',
-        categorySlug: item.categorySlug,
-        categoryName: item.categoryName,
-        published_at: item.published_at,
-        views_count: item.views_count,
-        url: `/noticia/${item.slug}`,
-      })
-    }
-  }
-
-  searchResults.value = results.slice(0, 8)
 }
 
 const escapeHtml = (str: string) => {
@@ -254,12 +219,16 @@ const closeModal = () => {
   }
 }
 
-// Navegar al resultado
+// Navegar al resultado (soporta enlaces internos y canónicos cross-domain)
 const navigateToResult = (url: string) => {
   if (searchQuery.value) {
     addRecentSearch(searchQuery.value)
   }
   closeModal()
+  if (isExternalHref(url) && import.meta.client) {
+    window.location.href = url
+    return
+  }
   router.push(url)
 }
 
@@ -398,6 +367,7 @@ watch(
 
 onMounted(() => {
   loadRecentSearches()
+  loadSuggestedTopics()
   if (import.meta.client) {
     window.addEventListener('keydown', handleGlobalKeydown)
   }
@@ -459,8 +429,8 @@ onUnmounted(() => {
               type="text"
               role="combobox"
               aria-autocomplete="list"
-              aria-expanded="true"
-              aria-controls="search-results-list"
+              :aria-expanded="searchResults.length > 0 ? 'true' : 'false'"
+              :aria-controls="searchResults.length > 0 ? 'search-results-list' : undefined"
               :placeholder="isNews ? 'Buscar noticias, kernel, seguridad, distros...' : 'Buscar comandos, guías, chuletas, storage, redes...'"
               class="w-full bg-transparent px-3.5 text-sm sm:text-base text-slate-100 placeholder-slate-400 focus:outline-none"
               autocomplete="off"
@@ -545,17 +515,17 @@ onUnmounted(() => {
                 Escribe al menos 2 caracteres para buscar en tiempo real.
               </div>
 
-              <!-- SUGERENCIAS RÁPIDAS TEMÁTICAS -->
-              <div class="pt-3 border-t border-slate-800/50 px-2 space-y-2">
+              <!-- SUGERENCIAS RÁPIDAS TEMÁTICAS DINÁMICAS DESDE API V2 -->
+              <div v-if="suggestedTopics.length > 0" class="pt-3 border-t border-slate-800/50 px-2 space-y-2">
                 <span class="text-[11px] font-mono text-slate-500 uppercase tracking-wider block">
                   Temas populares:
                 </span>
                 <div class="flex flex-wrap gap-1.5 text-xs">
                   <button
-                    v-for="topic in (isNews ? ['Kernel 6.12', 'Debian 13', 'CVE-2024-6387', 'Wayland', 'Arch Linux'] : ['chmod', 'systemd', 'btrfs', 'wireguard', 'rsync', 'fdisk'])"
+                    v-for="topic in suggestedTopics"
                     :key="topic"
                     type="button"
-                    class="px-2.5 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 font-mono text-[11px] border border-slate-700/40 transition-colors"
+                    class="px-2.5 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 font-mono text-[11px] border border-slate-700/40 transition-colors cursor-pointer"
                     @click="selectRecentTerm(topic)"
                   >
                     #{{ topic }}

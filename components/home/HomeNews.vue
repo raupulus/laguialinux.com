@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { CategoryResource, ContentResource } from '~/types'
-import { DEFAULT_CATEGORIES } from '~/utils/categoriesData'
+import { estimateReadingLabel, extractContentTags, resolveContentKind } from '~/utils/contentRouting'
+import { waitForHydrationComplete } from '~/utils/asyncDataFallback'
 import { formatDate, formatRelativeDate } from '~/utils/formatters'
 
+const nuxtApp = useNuxtApp()
 const { platform } = usePlatform()
 const api = useApiClient()
 
 const copiedSlug = ref<string | null>(null)
 const newsletterEmail = ref('')
+const newsletterPrivacy = ref(false)
 const newsletterStatus = ref<'idle' | 'submitting' | 'success' | 'error'>('idle')
 const newsletterFeedback = ref('')
 
@@ -76,9 +79,18 @@ const {
   }
 )
 
-onMounted(() => {
-  // Revalidación en vivo contra la API V2 en despliegues estáticos SSG
-  refreshNewsHome()
+let isNewsHomeUnmounted = false
+
+onMounted(async () => {
+  await waitForHydrationComplete(nuxtApp)
+  if (!isNewsHomeUnmounted) {
+    // Revalidación en vivo contra la API V2 en despliegues estáticos SSG
+    refreshNewsHome()
+  }
+})
+
+onUnmounted(() => {
+  isNewsHomeUnmounted = true
 })
 
 const apiNewsOnly = computed<ContentResource[]>(() => {
@@ -92,10 +104,12 @@ const allNews = computed<ContentResource[]>(() => {
 
 const extractHighlightList = (bucket: any): ContentResource[] => {
   if (!bucket) return []
-  if (Array.isArray(bucket)) return bucket as ContentResource[]
-  if (Array.isArray(bucket.news)) return bucket.news as ContentResource[]
-  const firstArray = Object.values(bucket).find((v) => Array.isArray(v) && v.length > 0)
-  return (firstArray as ContentResource[]) || []
+  const filterNewsOnly = (items: ContentResource[]) =>
+    items.filter((item) => !item?.type?.slug || resolveContentKind(item, 'laguialinux') === 'news')
+
+  if (Array.isArray(bucket)) return filterNewsOnly(bucket as ContentResource[])
+  if (Array.isArray(bucket.news)) return filterNewsOnly(bucket.news as ContentResource[])
+  return []
 }
 
 const featuredFromApi = computed<ContentResource[]>(() => {
@@ -133,7 +147,7 @@ const filterCategories = computed<CategoryResource[]>(() => {
   if (Array.isArray(remote) && remote.length > 0) {
     return remote.slice(0, 6)
   }
-  return (DEFAULT_CATEGORIES.news || []).slice(0, 6)
+  return []
 })
 
 const getNewsImage = (item: any, fallback = '/assets/img/covers/hero_news.webp'): string => {
@@ -156,13 +170,11 @@ const getNewsCategory = (item: any): string => {
 }
 
 const getNewsTags = (item: any): string[] => {
-  if (Array.isArray(item?.taxonomies?.tags) && item.taxonomies.tags.length > 0) {
-    return item.taxonomies.tags.slice(0, 3).map((t: any) => t.slug || t.name)
+  const tags = extractContentTags(item)
+  if (tags.length > 0) {
+    return tags.slice(0, 3).map((t) => t.slug)
   }
-  if (Array.isArray(item?.tagsList) && item.tagsList.length > 0) {
-    return item.tagsList.slice(0, 3)
-  }
-  return ['linux', 'opensource']
+  return []
 }
 
 const handleCopyNewsLink = async (slug: string) => {
@@ -185,13 +197,19 @@ const handleCopyNewsLink = async (slug: string) => {
 const handleNewsletterSubmit = async () => {
   const email = newsletterEmail.value.trim()
   if (!email) return
+  if (!newsletterPrivacy.value) {
+    newsletterStatus.value = 'error'
+    newsletterFeedback.value = 'Debes aceptar la política de privacidad para suscribirte.'
+    return
+  }
   newsletterStatus.value = 'submitting'
   newsletterFeedback.value = ''
   try {
-    await api.postNewsletterSubscription({ email })
+    await api.postNewsletterSubscription({ email, privacy_accepted: true })
     newsletterStatus.value = 'success'
     newsletterFeedback.value = 'Revisa tu correo para confirmar la suscripción.'
     newsletterEmail.value = ''
+    newsletterPrivacy.value = false
   } catch (err: any) {
     newsletterStatus.value = 'error'
     newsletterFeedback.value = err?.message || 'No se pudo procesar la suscripción en este momento.'
@@ -234,7 +252,20 @@ const handleNewsletterSubmit = async () => {
     </div>
 
     <!-- MAIN CONTENT -->
-    <main class="max-w-7xl mx-auto w-full px-4 lg:px-8 py-8 flex-1 space-y-12">
+    <div class="max-w-7xl mx-auto w-full px-4 lg:px-8 py-8 flex-1 space-y-12">
+
+      <!-- ESTADO INICIAL CUANDO AÚN NO HAY NOTICIAS EN LA API -->
+      <section v-if="!leadNews && allNews.length === 0" class="rounded-3xl border border-slate-800 bg-slate-900/80 p-8 sm:p-12 text-center">
+        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-400 font-mono text-xs mb-4">
+          Noticias La Guía Linux
+        </span>
+        <h1 class="font-heading text-2xl sm:text-4xl font-black text-white mb-3">
+          Actualidad GNU/Linux, Ciberseguridad y Software Libre
+        </h1>
+        <p class="text-slate-400 text-sm max-w-xl mx-auto">
+          Consultando las últimas publicaciones desde la API en tiempo real...
+        </p>
+      </section>
 
       <!-- 1. PORTADA EDITORIAL (HERO LEAD STORY + STACK SECUNDARIO) -->
       <section v-if="leadNews" class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -262,7 +293,7 @@ const handleNewsletterSubmit = async () => {
 
           <div class="p-6 sm:p-8 space-y-4">
             <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300 font-mono font-medium">
-              <span>⏱️ {{ (leadNews as any).readingTime || '3 min de lectura' }}</span>
+              <span>⏱️ {{ estimateReadingLabel(leadNews) }}</span>
               <span class="text-slate-500">·</span>
               <span class="text-orange-400 font-bold">{{ formatRelativeDate(leadNews.published_at) }}</span>
               <span class="text-slate-500">·</span>
@@ -388,7 +419,7 @@ const handleNewsletterSubmit = async () => {
                       </span>
                       <span class="text-slate-500">•</span>
                       <span class="text-slate-300 text-xs font-mono font-medium">
-                        {{ (item as any).readingTime || '3 min lectura' }}
+                        {{ estimateReadingLabel(item) }}
                       </span>
                     </div>
 
@@ -407,8 +438,8 @@ const handleNewsletterSubmit = async () => {
                         <span>Leer noticia completa</span>
                         <span>→</span>
                       </NuxtLink>
-                      <div class="flex items-center gap-3 text-xs text-slate-300 font-mono font-medium">
-                        <span>👁 {{ item.views_count || 0 }} lecturas</span>
+                      <div v-if="(item.views_count ?? 0) > 0" class="flex items-center gap-3 text-xs text-slate-300 font-mono font-medium">
+                        <span>👁 {{ item.views_count?.toLocaleString('es-ES') }} lecturas</span>
                       </div>
                     </div>
                   </div>
@@ -457,7 +488,7 @@ const handleNewsletterSubmit = async () => {
               <span class="text-[10px] font-mono text-slate-400">Tendencia</span>
             </div>
 
-            <div class="space-y-4 text-xs">
+            <div v-if="trendingNews.length > 0" class="space-y-4 text-xs">
               <NuxtLink
                 v-for="(trend, tIdx) in trendingNews"
                 :key="trend.id || trend.slug"
@@ -481,6 +512,9 @@ const handleNewsletterSubmit = async () => {
                 </div>
               </NuxtLink>
             </div>
+            <p v-else class="text-xs text-slate-400 font-mono">
+              Sincronizando tendencias recientes...
+            </p>
           </div>
 
           <!-- BOLETÍN DE NOTICIAS -->
@@ -493,13 +527,26 @@ const handleNewsletterSubmit = async () => {
               Cada viernes un boletín condensado con los parches del kernel, lanzamientos de distros y alertas de seguridad. Sin spam.
             </p>
             <form class="space-y-3" @submit.prevent="handleNewsletterSubmit">
+              <label for="home-news-newsletter-email" class="sr-only">Correo electrónico para el boletín de noticias</label>
               <input
+                id="home-news-newsletter-email"
                 v-model="newsletterEmail"
                 type="email"
+                autocomplete="email"
                 required
                 placeholder="tu-correo@ejemplo.com"
                 class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-mono"
               >
+              <label for="home-news-newsletter-privacy" class="flex items-start gap-2 text-[11px] text-slate-400 cursor-pointer leading-snug">
+                <input
+                  id="home-news-newsletter-privacy"
+                  v-model="newsletterPrivacy"
+                  type="checkbox"
+                  required
+                  class="mt-0.5 rounded border-slate-700 bg-slate-950 text-orange-500 focus:ring-orange-500"
+                >
+                <span>Acepto la <NuxtLink to="/privacidad" class="text-orange-400 hover:underline">política de privacidad</NuxtLink>.</span>
+              </label>
               <button
                 type="submit"
                 :disabled="newsletterStatus === 'submitting'"
@@ -524,6 +571,6 @@ const handleNewsletterSubmit = async () => {
 
       </div>
 
-    </main>
+    </div>
   </div>
 </template>
